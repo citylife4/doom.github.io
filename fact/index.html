@@ -1,0 +1,1837 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Fabrik — a tiny factory game</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root{
+    --panel-bg: rgba(16,18,23,.93);
+    --panel-border: #343a46;
+    --text: #cfd6e4;
+    --text-dim: #8a93a6;
+    --accent: #e8a33d;
+    --good: #7fd07f;
+    --bad: #e06060;
+  }
+  *{ box-sizing:border-box; }
+  html,body{ margin:0; padding:0; overflow:hidden; background:#0d0f12; height:100%;
+    font-family: system-ui, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    color:var(--text); user-select:none; -webkit-user-select:none; }
+  #cv{ display:block; position:fixed; inset:0; cursor:crosshair; }
+
+  .panel{ position:fixed; background:var(--panel-bg); border:1px solid var(--panel-border);
+    border-radius:8px; padding:10px 12px; box-shadow:0 4px 16px rgba(0,0,0,.45);
+    font-size:13px; line-height:1.45; z-index:10; }
+  .panel h3{ margin:0 0 6px 0; font-size:12px; text-transform:uppercase; letter-spacing:.08em;
+    color:var(--text-dim); font-weight:600; }
+  .hidden{ display:none !important; }
+
+  #invPanel{ top:10px; left:10px; width:212px; max-height:calc(100vh - 140px); overflow-y:auto; }
+  .irow{ display:flex; align-items:center; gap:7px; padding:1px 0; }
+  .irow img{ width:20px; height:20px; }
+  .irow .cnt{ margin-left:auto; color:#fff; font-weight:600; font-variant-numeric:tabular-nums; }
+  .craftbtn{ display:flex; align-items:center; gap:7px; width:100%; margin:3px 0; text-align:left; }
+  .craftbtn img{ width:20px; height:20px; }
+  .craftbtn .cost{ margin-left:auto; font-size:11px; color:var(--text-dim); }
+
+  #statusPanel{ top:10px; right:10px; width:250px; }
+  .bar{ height:11px; background:#22252d; border:1px solid #31353f; border-radius:4px; overflow:hidden; }
+  .bar .fill{ height:100%; background:var(--accent); width:0%; transition:width .12s linear; }
+  #powerFill{ background:linear-gradient(90deg,#57b26a,#e8a33d); }
+  #goalFill{ background:linear-gradient(90deg,#c04848,#e86868); }
+  .rowline{ display:flex; justify-content:space-between; font-size:12px; margin-top:2px; color:var(--text-dim); }
+  .rowline b{ color:var(--text); font-weight:600; font-variant-numeric:tabular-nums; }
+  #objList{ margin-top:8px; border-top:1px solid #262b34; padding-top:6px; }
+  .obj{ font-size:12px; color:var(--text-dim); padding:1px 0; }
+  .obj.done{ color:var(--good); }
+  .obj .tick{ display:inline-block; width:15px; }
+
+  #bPanel{ top:235px; right:10px; width:250px; }
+  #bPanel .bhead{ display:flex; align-items:center; gap:8px; margin-bottom:6px; }
+  #bPanel .bhead img{ width:26px; height:26px; }
+  #bPanel .bhead .bname{ font-weight:600; }
+  #bPanel .bhead .x{ margin-left:auto; }
+  .slotrow{ display:flex; align-items:center; gap:6px; margin:4px 0; flex-wrap:wrap; }
+  .slotrow img{ width:20px; height:20px; }
+  .slotrow .lbl{ color:var(--text-dim); font-size:12px; min-width:52px; }
+  .chip{ display:inline-flex; align-items:center; gap:4px; background:#232732; border:1px solid #333947;
+    border-radius:5px; padding:2px 6px; margin:2px 2px 0 0; font-size:12px; }
+  .chip img{ width:16px; height:16px; }
+
+  .btn{ background:#2a2f3a; border:1px solid #3c4351; color:var(--text); border-radius:5px;
+    padding:3px 9px; font-size:12px; cursor:pointer; font-family:inherit; }
+  .btn:hover{ background:#39404f; }
+  .btn:active{ background:#454d5e; }
+  .btn.disabled{ opacity:.4; pointer-events:none; }
+  .btn.danger{ border-color:#5e3a3a; color:#e8a0a0; }
+  .btn.danger:hover{ background:#4a2f2f; }
+  .btn.rec.sel{ border-color:var(--accent); box-shadow:0 0 0 1px var(--accent); }
+  .btn.rec img{ width:20px; height:20px; vertical-align:-5px; }
+
+  #hotbar{ position:fixed; bottom:12px; left:50%; transform:translateX(-50%);
+    display:flex; gap:6px; z-index:10; }
+  .slot{ width:56px; height:56px; background:var(--panel-bg); border:1px solid var(--panel-border);
+    border-radius:8px; position:relative; cursor:pointer; display:flex; align-items:center;
+    justify-content:center; box-shadow:0 3px 10px rgba(0,0,0,.4); }
+  .slot:hover{ border-color:#4a5262; }
+  .slot.selected{ border-color:var(--accent); box-shadow:0 0 0 1px var(--accent), 0 3px 10px rgba(0,0,0,.4); }
+  .slot .key{ position:absolute; top:2px; left:5px; font-size:10px; color:var(--text-dim); }
+  .slot img{ width:38px; height:38px; }
+  .slot.poor img{ opacity:.3; }
+  .slot.deltool img{ width:30px; height:30px; }
+
+  #hintbar{ position:fixed; bottom:14px; left:12px; font-size:12px; color:var(--text-dim);
+    background:rgba(13,15,18,.7); padding:4px 9px; border-radius:6px; z-index:9; }
+  #hintbar b{ color:var(--text); }
+
+  #tooltip{ position:fixed; pointer-events:none; z-index:40; background:rgba(12,14,18,.96);
+    border:1px solid #3c4351; border-radius:6px; padding:7px 10px; font-size:12px; max-width:250px;
+    box-shadow:0 4px 14px rgba(0,0,0,.5); line-height:1.4; }
+  #tooltip .tname{ font-weight:600; color:#fff; }
+  #tooltip .tdesc{ color:var(--text-dim); margin-top:2px; }
+  #tooltip .cost{ margin-top:3px; }
+  #tooltip .cost span{ display:block; }
+  #tooltip .have{ color:var(--good); } #tooltip .lack{ color:var(--bad); }
+
+  #toasts{ position:fixed; top:14px; left:50%; transform:translateX(-50%); z-index:50;
+    display:flex; flex-direction:column; align-items:center; gap:6px; pointer-events:none; }
+  .toast{ background:rgba(20,23,29,.95); border:1px solid #3c4351; border-radius:6px;
+    padding:6px 14px; font-size:13px; box-shadow:0 4px 14px rgba(0,0,0,.5);
+    animation:toastin .18s ease-out; }
+  .toast.fade{ opacity:0; transition:opacity .5s; }
+  .toast.goodT{ border-color:#3d5e3d; color:var(--good); }
+  @keyframes toastin{ from{ transform:translateY(-8px); opacity:0;} to{ transform:none; opacity:1;} }
+
+  .overlay{ position:fixed; inset:0; background:rgba(5,6,8,.66); display:flex; align-items:center;
+    justify-content:center; z-index:60; }
+  .bigpanel{ position:relative; width:560px; max-width:92vw; max-height:88vh; overflow-y:auto; }
+  .bigpanel h1{ font-size:22px; margin:0 0 10px 0; color:#fff; }
+  .bigpanel h1 small{ font-size:12px; color:var(--text-dim); font-weight:400; margin-left:8px; }
+  .bigpanel .cols{ display:flex; gap:18px; }
+  .bigpanel .cols>div{ flex:1; }
+  .kbd{ display:inline-block; background:#272c36; border:1px solid #3c4351; border-bottom-width:2px;
+    border-radius:4px; padding:0 6px; font-size:11px; font-family:ui-monospace,monospace; color:#fff; }
+  .helprow{ display:flex; gap:8px; margin:3px 0; font-size:12.5px; }
+  .helprow .k{ min-width:118px; }
+  .reciperow{ display:flex; align-items:center; gap:5px; margin:4px 0; font-size:12.5px; }
+  .reciperow img{ width:20px; height:20px; }
+  .reciperow .arr{ color:var(--text-dim); margin:0 3px; }
+  .reciperow .via{ margin-left:auto; color:var(--text-dim); font-size:11px; }
+  .statgrid{ display:grid; grid-template-columns:1fr 1fr; gap:8px 18px; margin:14px 0; }
+  .statgrid .sg{ background:#1b1f27; border:1px solid #2c313c; border-radius:7px; padding:9px 12px; }
+  .statgrid .sg .v{ font-size:20px; font-weight:700; color:#fff; }
+  .statgrid .sg .l{ font-size:11px; color:var(--text-dim); text-transform:uppercase; letter-spacing:.06em; }
+  #victoryBody h1{ color:var(--accent); }
+</style>
+</head>
+<body>
+<canvas id="cv"></canvas>
+
+<div id="invPanel" class="panel">
+  <h3>Inventory</h3>
+  <div id="invList"></div>
+  <h3 style="margin-top:10px">Hand craft</h3>
+  <div id="craftList"></div>
+</div>
+
+<div id="statusPanel" class="panel">
+  <div class="bar"><div class="fill" id="powerFill"></div></div>
+  <div class="rowline"><span>Power</span><b id="powerText">0 / 0 kW</b></div>
+  <div class="bar" style="margin-top:7px"><div class="fill" id="goalFill"></div></div>
+  <div class="rowline"><span>Goal: Science Packs</span><b id="goalText">0 / 10</b></div>
+  <div class="rowline" style="margin-top:5px"><span>Time <b id="timeText">0:00</b></span>
+    <span>Buildings <b id="bldText">0</b></span></div>
+  <div id="objList"></div>
+</div>
+
+<div id="bPanel" class="panel hidden"></div>
+<div id="hotbar"></div>
+<div id="hintbar"><b>R</b> rotate &nbsp;·&nbsp; <b>right-click</b> cancel / remove &nbsp;·&nbsp; <b>H</b> help</div>
+<div id="tooltip" class="hidden"></div>
+<div id="toasts"></div>
+
+<div id="help" class="overlay">
+  <div class="panel bigpanel">
+    <h1>FABRIK <small>a tiny factory game</small></h1>
+    <p style="margin:4px 0 12px 0; font-size:13px;">
+      Automate a production line from raw ore to <b>10 Science Packs</b>.
+      Mine it, belt it, smelt it, assemble it — then sit back and watch it flow.</p>
+    <div class="cols">
+      <div>
+        <h3>Controls</h3>
+        <div class="helprow"><span class="k"><span class="kbd">W A S D</span> / <span class="kbd">←↑↓→</span></span><span>pan camera</span></div>
+        <div class="helprow"><span class="k"><span class="kbd">scroll</span> / <span class="kbd">middle-drag</span></span><span>zoom / pan</span></div>
+        <div class="helprow"><span class="k"><span class="kbd">1</span>–<span class="kbd">8</span></span><span>pick a building</span></div>
+        <div class="helprow"><span class="k"><span class="kbd">R</span></span><span>rotate (also rotates hovered building)</span></div>
+        <div class="helprow"><span class="k"><span class="kbd">click / drag</span></span><span>place buildings (belts auto-turn)</span></div>
+        <div class="helprow"><span class="k"><span class="kbd">right-click</span></span><span>cancel selection, or remove building</span></div>
+        <div class="helprow"><span class="k"><span class="kbd">X</span></span><span>demolish tool (full refund)</span></div>
+        <div class="helprow"><span class="k"><span class="kbd">Q</span> / <span class="kbd">Esc</span></span><span>clear selection / close panels</span></div>
+        <div class="helprow"><span class="k"><span class="kbd">click ore</span></span><span>hand-mine (hold to keep mining)</span></div>
+        <div class="helprow"><span class="k"><span class="kbd">click building</span></span><span>open it (load / unload items)</span></div>
+      </div>
+      <div>
+        <h3>Getting started</h3>
+        <ol style="margin:2px 0 10px 16px; padding:0; font-size:12.5px; line-height:1.55;">
+          <li>Place a <b>Coal Generator</b>, click it and insert coal — machines need power.</li>
+          <li>Put a <b>Mining Drill</b> on iron ore. It drops ore onto the tile its arrow points at.</li>
+          <li><b>Inserters</b> pick up from the tile <i>behind</i> them and drop onto the tile <i>in front</i> (arrow = drop direction).</li>
+          <li>Smelt plates in <b>Furnaces</b>, then click an <b>Assembler</b> to choose its recipe.</li>
+          <li>Automate gears + circuits → Science Packs. Produce 10 to win!</li>
+        </ol>
+        <h3>Recipes</h3>
+        <div id="recipeList"></div>
+      </div>
+    </div>
+    <div style="text-align:center; margin-top:14px">
+      <button class="btn" style="padding:7px 26px; font-size:14px" onclick="toggleHelp(false)">Start the factory &nbsp;▶</button>
+    </div>
+  </div>
+</div>
+
+<div id="victory" class="overlay hidden"><div class="panel bigpanel" id="victoryBody"></div></div>
+
+<script>
+'use strict';
+/* =====================================================================
+   FABRIK — a single-file factory automation game.
+   Sections:
+     1. utilities & config      4. belt network graph     7. rendering
+     2. items/recipes/buildings 5. simulation systems     8. HTML UI
+     3. state & world gen       6. placement & input      9. main loop
+   ===================================================================== */
+
+/* ------------------------------------------------------------------ */
+/* 1. UTILITIES & CONFIG                                               */
+/* ------------------------------------------------------------------ */
+const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+const lerp  = (a, b, t) => a + (b - a) * t;
+
+function mulberry32(a) {
+  return function () {
+    a |= 0; a = a + 0x6D2B79F5 | 0;
+    let t = Math.imul(a ^ a >>> 15, 1 | a);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
+}
+const rng = mulberry32((Math.random() * 2 ** 31) | 0);
+
+// deterministic per-tile hash for terrain variation
+function hash2(x, y) {
+  let h = (x * 374761393 + y * 668265263) | 0;
+  h = (h ^ (h >>> 13)) | 0;
+  h = Math.imul(h, 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+
+// directions: 0=east 1=south 2=west 3=north
+const DIRS = [[1, 0], [0, 1], [-1, 0], [0, -1]];
+const DIR_ANGLE = [0, Math.PI / 2, Math.PI, -Math.PI / 2];
+const opp = d => (d + 2) & 3;
+
+function fmt(n) {
+  return n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' :
+         n >= 1e4 ? (n / 1000).toFixed(1) + 'k' : '' + n;
+}
+function fmtTime(ms) {
+  const s = Math.floor(ms / 1000);
+  return Math.floor(s / 60) + ':' + ('' + (s % 60)).padStart(2, '0');
+}
+
+const MAP_W = 128, MAP_H = 128;
+const TICK_MS = 100;                 // fixed simulation timestep
+const BELT_SPEED = 0.125;            // tiles per tick (1.25 tiles/s)
+const GAP = 0.3;                     // min spacing between belt items (tiles)
+const INSERTER_RATE = 0.2;           // swing progress per tick (0.5 s per swing)
+const MINER_TIME = 2;                // seconds per ore at full power
+const MINER_BUF = 5;                 // miner output buffer
+const SLOT_CAP = 10;                 // machine input/output slot capacity
+const CHEST_CAP = 200;
+const FUEL_CAP = 20;
+const GEN_KW = 100, SOLAR_KW = 30;
+const COAL_KJ = 4000;                // energy per coal (40 s at full generator load)
+const GOAL_ITEM = 'science', GOAL_N = 10;
+
+/* ------------------------------------------------------------------ */
+/* 2. ITEMS, RECIPES, BUILDINGS                                        */
+/* ------------------------------------------------------------------ */
+const ITEMS = {
+  'iron-ore':     { name: 'Iron Ore',      color: '#8fa3b8', shape: 'ore' },
+  'copper-ore':   { name: 'Copper Ore',    color: '#d4834a', shape: 'ore' },
+  'coal':         { name: 'Coal',          color: '#43444c', shape: 'ore' },
+  'stone':        { name: 'Stone',         color: '#a89d85', shape: 'ore' },
+  'iron-plate':   { name: 'Iron Plate',    color: '#d8dee6', shape: 'plate' },
+  'copper-plate': { name: 'Copper Plate',  color: '#e8935a', shape: 'plate' },
+  'gear':         { name: 'Gear',          color: '#aeb6c2', shape: 'gear' },
+  'circuit':      { name: 'Circuit',       color: '#4caf50', shape: 'circuit' },
+  'science':      { name: 'Science Pack',  color: '#e04848', shape: 'flask' },
+};
+const ITEM_ORDER = ['iron-ore', 'copper-ore', 'coal', 'stone',
+                    'iron-plate', 'copper-plate', 'gear', 'circuit', 'science'];
+
+const SMELT = { 'iron-ore': 'iron-plate', 'copper-ore': 'copper-plate' };
+const SMELT_TIME = 2; // seconds
+
+const RECIPES = {
+  'iron-plate':   { in: { 'iron-ore': 1 },                       out: 'iron-plate',   time: 2, machine: 'Furnace' },
+  'copper-plate': { in: { 'copper-ore': 1 },                     out: 'copper-plate', time: 2, machine: 'Furnace' },
+  'gear':         { in: { 'iron-plate': 2 },                     out: 'gear',         time: 1, machine: 'Assembler', hand: true },
+  'circuit':      { in: { 'iron-plate': 1, 'copper-plate': 1 },  out: 'circuit',      time: 2, machine: 'Assembler', hand: true },
+  'science':      { in: { 'gear': 2, 'circuit': 1 },             out: 'science',      time: 5, machine: 'Assembler' },
+};
+const ASSEMBLER_RECIPES = ['gear', 'circuit', 'science'];
+const HAND_RECIPES = ['gear', 'circuit'];
+
+const BDEF = {
+  belt:      { name: 'Conveyor Belt',  cost: { 'iron-plate': 1 },                                dir: true,
+               desc: 'Moves items. Drag to place lines — they auto-turn. Feed machines with inserters.' },
+  miner:     { name: 'Mining Drill',   cost: { 'iron-plate': 5, 'gear': 3 },                     dir: true, power: 20,
+               desc: 'Place on an ore patch. Drops ore onto the tile its arrow points at (belt, furnace or chest).' },
+  inserter:  { name: 'Inserter',       cost: { 'iron-plate': 1, 'gear': 1 },                     dir: true, power: 10,
+               desc: 'Picks up from the tile BEHIND it, drops onto the tile IN FRONT (arrow = drop direction).' },
+  furnace:   { name: 'Furnace',        cost: { 'stone': 5 },                                     power: 40,
+               desc: 'Smelts ore into plates (2s). Load it with inserters, a miner, or by clicking it.' },
+  assembler: { name: 'Assembler',      cost: { 'iron-plate': 8, 'gear': 4, 'circuit': 2 },       power: 50,
+               desc: 'Crafts parts. Click it after placing to choose a recipe.' },
+  chest:     { name: 'Chest',          cost: { 'iron-plate': 4 },
+               desc: 'Stores up to 200 items. Click to take items into your inventory.' },
+  generator: { name: 'Coal Generator', cost: { 'iron-plate': 8, 'gear': 4 },                     gen: GEN_KW,
+               desc: 'Burns coal → 100 kW. Feed coal by inserter or click to insert by hand.' },
+  solar:     { name: 'Solar Panel',    cost: { 'iron-plate': 5, 'circuit': 3 },                  gen: SOLAR_KW,
+               desc: 'A steady, fuel-free 30 kW.' },
+};
+const HOTBAR = ['belt', 'miner', 'inserter', 'furnace', 'assembler', 'chest', 'generator', 'solar'];
+
+/* ------------------------------------------------------------------ */
+/* 3. GAME STATE & WORLD GENERATION                                    */
+/* ------------------------------------------------------------------ */
+const resources = new Array(MAP_W * MAP_H).fill(null); // {type, amount} | null
+const bgrid     = new Array(MAP_W * MAP_H).fill(null); // building | null
+const buildings = [];
+let beltOrder   = [];                                  // belts sorted downstream-first
+
+const inv = { 'iron-plate': 100, 'gear': 30, 'copper-plate': 20, 'coal': 50, 'stone': 25 };
+const totalProduced = {};                              // machine/miner output counters
+const stats = { timeMs: 0, placed: 0 };
+
+const cam   = { x: 64, y: 63, s: 34 };                 // s = pixels per tile
+const sel   = { kind: null, rot: 0, del: false };
+const mouse = { sx: 0, sy: 0, wx: 0, wy: 0, tx: -1, ty: -1, onUI: false };
+const drag  = { mode: null, lastTx: 0, lastTy: 0, sx: 0, sy: 0, prevBelt: null };
+
+let powerSat = 1, powerSupply = 0, powerDemand = 0;
+let won = false, selectedB = null, invDirty = true, tickCount = 0;
+const floaters = []; // {wx, wy, text, color, life}
+
+const cv = document.getElementById('cv');
+const ctx = cv.getContext('2d');
+let W = 0, H = 0; // canvas size in CSS pixels
+
+const idx = (x, y) => y * MAP_W + x;
+const inB = (x, y) => x >= 0 && y >= 0 && x < MAP_W && y < MAP_H;
+const bAt = (x, y) => inB(x, y) ? bgrid[idx(x, y)] : null;
+const frontB = b => bAt(b.x + DIRS[b.dir][0], b.y + DIRS[b.dir][1]);
+const backB  = b => bAt(b.x - DIRS[b.dir][0], b.y - DIRS[b.dir][1]);
+
+/* --- inventory helpers --- */
+function invCount(t) { return inv[t] || 0; }
+function invAdd(t, n) {
+  inv[t] = (inv[t] || 0) + n;
+  if (inv[t] <= 0) delete inv[t];
+  invDirty = true;
+}
+function canAfford(cost) { for (const t in cost) if (invCount(t) < cost[t]) return false; return true; }
+function payCost(cost)   { for (const t in cost) invAdd(t, -cost[t]); }
+function refundCost(cost){ for (const t in cost) invAdd(t, cost[t]); }
+function costMissing(cost) {
+  const parts = [];
+  for (const t in cost) if (invCount(t) < cost[t]) parts.push(cost[t] + '× ' + ITEMS[t].name);
+  return parts.join(', ');
+}
+function addProduced(t, n) { totalProduced[t] = (totalProduced[t] || 0) + n; }
+
+/* --- color helpers --- */
+function shade(hex, f) { // f<1 darkens, f>1 lightens
+  const n = parseInt(hex.slice(1), 16);
+  const r = clamp(Math.round(((n >> 16) & 255) * f), 0, 255);
+  const g = clamp(Math.round(((n >> 8) & 255) * f), 0, 255);
+  const b = clamp(Math.round((n & 255) * f), 0, 255);
+  return `rgb(${r},${g},${b})`;
+}
+
+/* --- building factory --- */
+function makeBuilding(kind, x, y, dir) {
+  const b = { kind, x, y, dir: dir || 0, working: false };
+  switch (kind) {
+    case 'belt':      b.items = []; b.inDir = b.dir; break;
+    case 'miner':     b.prog = 0; b.buf = 0; b.resT = null; b.spinA = 0; break;
+    case 'inserter':  b.swing = 0; b.prevSwing = 0; b.hold = null; break;
+    case 'furnace':   b.inT = null; b.inN = 0; b.outT = null; b.outN = 0; b.prog = 0; b.craft = null; break;
+    case 'assembler': b.recipe = null; b.ins = {}; b.outN = 0; b.prog = 0; b.crafting = false; break;
+    case 'chest':     b.slots = {}; break;
+    case 'generator': b.fuel = 0; b.energy = 0; b.burn = false; break;
+  }
+  return b;
+}
+function chestTotal(b) { let n = 0; for (const t in b.slots) n += b.slots[t]; return n; }
+
+/* --- world generation --- */
+function genPatch(type, cx, cy, r, rich) {
+  const rr = Math.ceil(r) + 2;
+  for (let dy = -rr; dy <= rr; dy++) for (let dx = -rr; dx <= rr; dx++) {
+    const x = cx + dx, y = cy + dy;
+    if (!inB(x, y) || resources[idx(x, y)]) continue;
+    const d = Math.hypot(dx, dy) + (rng() - 0.5) * 1.7;
+    if (d <= r) {
+      const amount = Math.floor((1 - d / (r + 1)) * 1400 * rich + 150 + rng() * 200);
+      resources[idx(x, y)] = { type, amount };
+    }
+  }
+}
+
+function genWorld() {
+  // guaranteed starter patches near the map center
+  genPatch('iron-ore',   57, 64, 4.5, 1);
+  genPatch('copper-ore', 71, 60, 4.0, 1);
+  genPatch('coal',       64, 73, 4.0, 1);
+  genPatch('stone',      56, 55, 3.0, 1);
+  // scattered patches across the rest of the map, richer further out
+  const types = ['iron-ore', 'copper-ore', 'coal', 'iron-ore', 'copper-ore', 'coal', 'stone'];
+  for (let i = 0; i < 30; i++) {
+    const x = 8 + Math.floor(rng() * (MAP_W - 16));
+    const y = 8 + Math.floor(rng() * (MAP_H - 16));
+    const dist = Math.hypot(x - 64, y - 64);
+    if (dist < 12) continue; // keep the starter area readable
+    genPatch(types[i % types.length], x, y, 2.5 + rng() * 3.5, 1 + dist / 45);
+  }
+}
+
+/* --- pre-rendered terrain (static; repainted per-tile on ore depletion) --- */
+const TER_PX = 12;
+const ter = document.createElement('canvas');
+ter.width = MAP_W * TER_PX; ter.height = MAP_H * TER_PX;
+const terctx = ter.getContext('2d');
+
+function paintTile(tx, ty) {
+  const g = terctx, p = TER_PX, x = tx * p, y = ty * p;
+  const h = hash2(tx, ty);
+  const shades = ['#1f2d1e', '#213020', '#1d2b1d', '#233223'];
+  g.fillStyle = shades[(h * 4) | 0];
+  g.fillRect(x, y, p, p);
+  if (h > 0.86) { // sparse pebble/grass specks
+    g.fillStyle = 'rgba(255,255,255,0.035)';
+    g.fillRect(x + p * (h * 7 % 1) * 0.7, y + p * (h * 13 % 1) * 0.7, 2, 2);
+  }
+  const r = resources[idx(tx, ty)];
+  if (r) {
+    const c = ITEMS[r.type].color;
+    g.fillStyle = 'rgba(0,0,0,0.28)';
+    g.fillRect(x, y, p, p);
+    const chunks = r.amount > 900 ? 6 : r.amount > 350 ? 5 : 4;
+    for (let i = 0; i < chunks; i++) {
+      const hx = hash2(tx * 7 + i * 31, ty * 13 + i * 17);
+      const hy = hash2(tx * 5 + i * 13, ty * 11 + i * 29);
+      const s = p * (0.2 + hx * 0.14);
+      g.fillStyle = shade(c, 0.75 + hy * 0.5);
+      g.fillRect(x + 1 + hx * (p - s - 2), y + 1 + hy * (p - s - 2), s, s);
+    }
+  }
+}
+function buildTerrain() {
+  for (let y = 0; y < MAP_H; y++) for (let x = 0; x < MAP_W; x++) paintTile(x, y);
+}
+function repaintTile(x, y) { paintTile(x, y); }
+
+/* ------------------------------------------------------------------ */
+/* 4. BELT NETWORK GRAPH                                               */
+/* ------------------------------------------------------------------ */
+// The belt a given belt feeds into (null if blocked / not a belt / head-on).
+function nextBelt(b) {
+  const f = frontB(b);
+  return (f && f.kind === 'belt' && f.dir !== opp(b.dir)) ? f : null;
+}
+
+// Recompute each belt's visual input direction (for curves) and a
+// downstream-first processing order so items flow without one-tick stalls.
+// Called only when buildings change, not per tick.
+function rebuildBeltNet() {
+  const belts = [];
+  for (const b of buildings) if (b.kind === 'belt') belts.push(b);
+
+  for (const b of belts) {
+    let src = -1, straight = false;
+    for (let d = 0; d < 4; d++) {
+      if (d === opp(b.dir)) continue; // head-on belts never feed in
+      const n = bAt(b.x - DIRS[d][0], b.y - DIRS[d][1]);
+      if (n && n.kind === 'belt' && n.dir === d) {
+        if (d === b.dir) { straight = true; break; }
+        if (src < 0) src = d;
+      }
+    }
+    b.inDir = straight ? b.dir : (src >= 0 ? src : b.dir);
+  }
+
+  // iterative post-order DFS along "next" pointers → downstream belts first
+  beltOrder = [];
+  for (const b of belts) b._st = 0;
+  for (const b of belts) {
+    if (b._st) continue;
+    const stack = [b];
+    while (stack.length) {
+      const t = stack[stack.length - 1];
+      if (t._st === 0) {
+        t._st = 1;
+        const n = nextBelt(t);
+        if (n && n._st === 0) { stack.push(n); continue; }
+      }
+      stack.pop();
+      if (t._st === 1) { t._st = 2; beltOrder.push(t); }
+    }
+  }
+}
+
+// World-space position of an item at progress p through a belt tile.
+// Items enter along inDir (edge → center), then leave along dir (center → edge),
+// which renders both straight runs and curves.
+function beltItemPos(b, p) {
+  const cx = b.x + 0.5, cy = b.y + 0.5;
+  const d = p < 0.5 ? DIRS[b.inDir] : DIRS[b.dir];
+  return [cx + d[0] * (p - 0.5), cy + d[1] * (p - 0.5)];
+}
+/* ------------------------------------------------------------------ */
+/* 5. SIMULATION SYSTEMS (fixed timestep)                              */
+/* ------------------------------------------------------------------ */
+
+// -- power ------------------------------------------------------------
+// Demand comes from machines flagged "working" last tick; generators only
+// burn coal in proportion to actual usage, solar is drawn from first.
+function tickPower() {
+  let demand = 0, supply = 0, solarSup = 0;
+  const gens = [];
+  for (const b of buildings) {
+    if (b.kind === 'generator') {
+      b.burn = false;
+      if (b.fuel > 0 || b.energy > 0) { supply += GEN_KW; gens.push(b); }
+    } else if (b.kind === 'solar') {
+      supply += SOLAR_KW; solarSup += SOLAR_KW;
+    } else {
+      const p = BDEF[b.kind].power;
+      if (p && b.working) demand += p;
+    }
+  }
+  powerSupply = supply; powerDemand = demand;
+  powerSat = demand <= 0 ? 1 : Math.min(1, supply / demand);
+  const coalUse = Math.max(0, Math.min(demand, supply) - solarSup);
+  if (gens.length && coalUse > 0) {
+    const perKJ = (coalUse / gens.length) * (TICK_MS / 1000);
+    for (const g of gens) {
+      g.energy -= perKJ; g.burn = true;
+      while (g.energy <= 0 && g.fuel > 0) { g.fuel--; g.energy += COAL_KJ; }
+      if (g.energy < 0) g.energy = 0;
+    }
+  }
+}
+
+// -- shared item transfer helpers --------------------------------------
+// Try to insert an item onto a belt at position pos (usually the center).
+function beltInsert(b, t, pos) {
+  for (const it of b.items) if (Math.abs(it.p - pos) < GAP) return false;
+  const [x, y] = beltItemPos(b, pos);
+  const item = { t, p: pos, x, y, px: x, py: y };
+  let i = 0;
+  while (i < b.items.length && b.items[i].p > pos) i++; // keep sorted desc by p
+  b.items.splice(i, 0, item);
+  return true;
+}
+
+// Push one item of type t into building b. Returns true on success.
+function depositTo(b, t) {
+  if (!b) return false;
+  switch (b.kind) {
+    case 'belt':      return beltInsert(b, t, 0.5);
+    case 'chest':
+      if (chestTotal(b) >= CHEST_CAP) return false;
+      b.slots[t] = (b.slots[t] || 0) + 1; return true;
+    case 'furnace':
+      if (!SMELT[t] || b.inN >= SLOT_CAP || (b.inN > 0 && b.inT !== t)) return false;
+      b.inT = t; b.inN++; return true;
+    case 'assembler': {
+      const r = b.recipe && RECIPES[b.recipe];
+      if (!r || !r.in[t] || (b.ins[t] || 0) >= SLOT_CAP) return false;
+      b.ins[t] = (b.ins[t] || 0) + 1; return true;
+    }
+    case 'generator':
+      if (t !== 'coal' || b.fuel >= FUEL_CAP) return false;
+      b.fuel++; return true;
+    default: return false;
+  }
+}
+
+// What an inserter's drop target will take (checked before grabbing, so
+// inserters never clog themselves with items the destination rejects).
+function acceptFor(dst) {
+  if (!dst) return null;
+  switch (dst.kind) {
+    case 'belt':      return () => true;
+    case 'chest':     return () => chestTotal(dst) < CHEST_CAP;
+    case 'furnace':   return t => !!SMELT[t] && dst.inN < SLOT_CAP && (dst.inN === 0 || dst.inT === t);
+    case 'assembler': return t => {
+      const r = dst.recipe && RECIPES[dst.recipe];
+      return !!(r && r.in[t] && (dst.ins[t] || 0) < SLOT_CAP);
+    };
+    case 'generator': return t => t === 'coal' && dst.fuel < FUEL_CAP;
+    default: return null;
+  }
+}
+
+// Take one acceptable item out of building b (used by inserters).
+function grabFrom(b, accept) {
+  if (!b) return null;
+  switch (b.kind) {
+    case 'belt':
+      for (let i = 0; i < b.items.length; i++)
+        if (accept(b.items[i].t)) return b.items.splice(i, 1)[0].t;
+      return null;
+    case 'chest':
+      for (const t in b.slots) if (b.slots[t] > 0 && accept(t)) {
+        b.slots[t]--; if (!b.slots[t]) delete b.slots[t];
+        return t;
+      }
+      return null;
+    case 'furnace':
+      if (b.outN > 0 && accept(b.outT)) { b.outN--; return b.outT; }
+      return null;
+    case 'assembler': {
+      const r = b.recipe && RECIPES[b.recipe];
+      if (r && b.outN > 0 && accept(r.out)) { b.outN--; return r.out; }
+      return null;
+    }
+    case 'miner':
+      if (b.buf > 0 && accept(b.resT)) { b.buf--; return b.resT; }
+      return null;
+    default: return null;
+  }
+}
+
+// -- miners ------------------------------------------------------------
+function tickMiners() {
+  for (const b of buildings) {
+    if (b.kind !== 'miner') continue;
+    const res = resources[idx(b.x, b.y)];
+    b.working = false;
+    if (res && b.buf < MINER_BUF) {
+      b.working = true;
+      b.prog += (TICK_MS / 1000 / MINER_TIME) * powerSat;
+      if (b.prog >= 1) {
+        b.prog -= 1; b.buf++; b.resT = res.type;
+        addProduced(res.type, 1);
+        if (--res.amount <= 0) { resources[idx(b.x, b.y)] = null; repaintTile(b.x, b.y); }
+      }
+    }
+    if (b.buf > 0 && depositTo(frontB(b), b.resT)) b.buf--;
+  }
+}
+
+// -- belts -------------------------------------------------------------
+function beltPrePass() { // remember previous positions for render interpolation
+  for (const b of beltOrder) for (const it of b.items) { it.px = it.x; it.py = it.y; }
+}
+function beltPostPass() { // finalize world positions after all movement
+  for (const b of beltOrder)
+    for (const it of b.items) { const p = beltItemPos(b, it.p); it.x = p[0]; it.y = p[1]; }
+}
+
+function tickBelts() {
+  for (const b of beltOrder) { // downstream belts first (see rebuildBeltNet)
+    const items = b.items;
+    for (let i = 0; i < items.length; i++) {
+      const it = items[i];
+      if (i === 0) {
+        const np = it.p + BELT_SPEED;
+        if (np >= 1) {
+          const f = nextBelt(b);
+          if (f) {
+            const tail = f.items.length ? f.items[f.items.length - 1].p : Infinity;
+            const e = Math.min(np - 1, tail - GAP);
+            if (e >= 0) { items.shift(); i--; it.p = e; f.items.push(it); continue; }
+          }
+          it.p = 1; // blocked: wait at the end of the belt
+        } else it.p = np;
+      } else {
+        it.p = Math.max(0, Math.min(it.p + BELT_SPEED, items[i - 1].p - GAP));
+      }
+    }
+  }
+}
+
+// -- inserters ---------------------------------------------------------
+// Pick up from the tile behind, swing 180°, drop on the tile in front.
+function tickInserters() {
+  for (const b of buildings) {
+    if (b.kind !== 'inserter') continue;
+    b.prevSwing = b.swing;
+    const sp = INSERTER_RATE * powerSat;
+    if (b.hold) {
+      if (b.swing < 1) b.swing = Math.min(1, b.swing + sp);
+      if (b.swing >= 1 && depositTo(frontB(b), b.hold)) b.hold = null;
+    } else {
+      if (b.swing > 0) b.swing = Math.max(0, b.swing - sp);
+      if (b.swing === 0 && powerSat > 0) {
+        const acc = acceptFor(frontB(b));
+        if (acc) {
+          const t = grabFrom(backB(b), acc);
+          if (t) b.hold = t;
+        }
+      }
+    }
+    b.working = !!b.hold || b.swing > 0;
+  }
+}
+
+// -- furnaces & assemblers ----------------------------------------------
+function hasAll(store, need) { for (const t in need) if ((store[t] || 0) < need[t]) return false; return true; }
+
+function tickMachines() {
+  for (const b of buildings) {
+    if (b.kind === 'furnace') {
+      b.working = false;
+      if (!b.craft && b.inN > 0) {
+        const out = SMELT[b.inT];
+        if (b.outN < SLOT_CAP && (b.outN === 0 || b.outT === out)) {
+          b.craft = out; b.inN--; b.prog = 0;
+        }
+      }
+      if (b.craft) {
+        b.working = true;
+        b.prog += (TICK_MS / 1000 / SMELT_TIME) * powerSat;
+        if (b.prog >= 1) {
+          b.outT = b.craft; b.outN++; addProduced(b.craft, 1);
+          b.craft = null; b.prog = 0;
+        }
+      }
+    } else if (b.kind === 'assembler') {
+      b.working = false;
+      const r = b.recipe && RECIPES[b.recipe];
+      if (!r) continue;
+      if (!b.crafting && b.outN < SLOT_CAP && hasAll(b.ins, r.in)) {
+        for (const t in r.in) b.ins[t] -= r.in[t];
+        b.crafting = true; b.prog = 0;
+      }
+      if (b.crafting) {
+        b.working = true;
+        b.prog += (TICK_MS / 1000 / r.time) * powerSat;
+        if (b.prog >= 1) {
+          b.outN++; addProduced(r.out, 1);
+          b.crafting = false; b.prog = 0;
+        }
+      }
+    }
+  }
+}
+
+// -- floaters & objectives ----------------------------------------------
+function floatText(wx, wy, text, color) {
+  floaters.push({ wx, wy, text, color: color || '#fff', life: 1 });
+  if (floaters.length > 40) floaters.shift();
+}
+function tickFloaters() {
+  for (let i = floaters.length - 1; i >= 0; i--) {
+    const f = floaters[i];
+    f.life -= 0.1; f.wy -= 0.045;
+    if (f.life <= 0) floaters.splice(i, 1);
+  }
+}
+
+const OBJECTIVES = [
+  { text: 'Place a Mining Drill on ore',    done: false,
+    test: () => buildings.some(b => b.kind === 'miner') },
+  { text: 'Fuel a Coal Generator',          done: false,
+    test: () => buildings.some(b => b.kind === 'generator' && (b.fuel > 0 || b.energy > 0)) },
+  { text: 'Smelt plates in a Furnace',      done: false,
+    test: () => (totalProduced['iron-plate'] || 0) + (totalProduced['copper-plate'] || 0) > 0 },
+  { text: 'Assemble a Circuit',             done: false,
+    test: () => (totalProduced['circuit'] || 0) > 0 },
+  { text: 'Produce ' + GOAL_N + ' Science Packs', done: false,
+    test: () => (totalProduced[GOAL_ITEM] || 0) >= GOAL_N },
+];
+function checkObjectives() {
+  for (const o of OBJECTIVES) {
+    if (!o.done && o.test()) {
+      o.done = true;
+      toast('✔ ' + o.text, true);
+    }
+  }
+  if (!won && (totalProduced[GOAL_ITEM] || 0) >= GOAL_N) { won = true; showVictory(); }
+}
+
+// -- master tick ---------------------------------------------------------
+function tick() {
+  tickCount++;
+  stats.timeMs += TICK_MS;
+  // hold-to-mine (5 ore/s while the pointer stays on an ore tile)
+  if (drag.mode === 'mine' && tickCount % 2 === 0 && !mouse.onUI) handMine(mouse.tx, mouse.ty);
+
+  tickPower();
+  beltPrePass();
+  tickMiners();
+  tickBelts();
+  tickInserters();
+  tickMachines();
+  beltPostPass();
+  tickFloaters();
+  checkObjectives();
+
+  if (selectedB) refreshBuildingPanel();
+  if (tickCount % 2 === 0) refreshStatus();
+  if (invDirty) { refreshInv(); refreshHotbar(); invDirty = false; }
+}
+
+/* ------------------------------------------------------------------ */
+/* 6. PLACEMENT, REMOVAL & INPUT                                       */
+/* ------------------------------------------------------------------ */
+function canPlace(kind, x, y) { // returns error string or null if ok
+  if (!inB(x, y)) return 'Out of bounds';
+  const ex = bgrid[idx(x, y)];
+  if (ex) {
+    if (kind === 'belt' && ex.kind === 'belt') return null; // rotate in place
+    return 'Tile occupied';
+  }
+  if (kind === 'miner' && !resources[idx(x, y)]) return 'Needs an ore patch';
+  if (!canAfford(BDEF[kind].cost)) return 'Missing: ' + costMissing(BDEF[kind].cost);
+  return null;
+}
+
+function tryPlace(kind, x, y, dir, quiet) {
+  const err = canPlace(kind, x, y);
+  if (err) { if (!quiet) toast(err); return false; }
+  const ex = bgrid[idx(x, y)];
+  if (ex) { // free belt re-orientation
+    if (ex.dir !== dir) { ex.dir = dir; rebuildBeltNet(); }
+    return true;
+  }
+  payCost(BDEF[kind].cost);
+  const b = makeBuilding(kind, x, y, dir);
+  if (kind === 'miner') b.resT = resources[idx(x, y)].type;
+  bgrid[idx(x, y)] = b;
+  buildings.push(b);
+  stats.placed++;
+  rebuildBeltNet();
+  return true;
+}
+
+function removeBuilding(b) {
+  bgrid[idx(b.x, b.y)] = null;
+  buildings.splice(buildings.indexOf(b), 1);
+  refundCost(BDEF[b.kind].cost);
+  // return any contents to the player
+  switch (b.kind) {
+    case 'belt':      for (const it of b.items) invAdd(it.t, 1); break;
+    case 'miner':     if (b.buf) invAdd(b.resT, b.buf); break;
+    case 'inserter':  if (b.hold) invAdd(b.hold, 1); break;
+    case 'furnace':   if (b.inN) invAdd(b.inT, b.inN); if (b.outN) invAdd(b.outT, b.outN); break;
+    case 'assembler': for (const t in b.ins) if (b.ins[t]) invAdd(t, b.ins[t]);
+                      if (b.outN && b.recipe) invAdd(RECIPES[b.recipe].out, b.outN); break;
+    case 'chest':     for (const t in b.slots) invAdd(t, b.slots[t]); break;
+    case 'generator': if (b.fuel) invAdd('coal', b.fuel); break;
+  }
+  if (selectedB === b) closePanel();
+  rebuildBeltNet();
+}
+
+function handMine(tx, ty) {
+  if (!inB(tx, ty)) return false;
+  const r = resources[idx(tx, ty)];
+  if (!r || bgrid[idx(tx, ty)]) return false;
+  r.amount--; invAdd(r.type, 1); addProduced(r.type, 1);
+  floatText(tx + 0.5, ty + 0.2, '+1 ' + ITEMS[r.type].name, ITEMS[r.type].color);
+  if (r.amount <= 0) { resources[idx(tx, ty)] = null; repaintTile(tx, ty); }
+  return true;
+}
+
+function handCraft(rid) {
+  const r = RECIPES[rid];
+  if (!canAfford(r.in)) { toast('Missing: ' + costMissing(r.in)); return; }
+  payCost(r.in);
+  invAdd(r.out, 1);
+}
+
+/* --- coordinate transforms --- */
+function w2sX(wx) { return (wx - cam.x) * cam.s + W / 2; }
+function w2sY(wy) { return (wy - cam.y) * cam.s + H / 2; }
+function s2w(px, py) { return { x: (px - W / 2) / cam.s + cam.x, y: (py - H / 2) / cam.s + cam.y }; }
+function updateMouseWorld() {
+  const w = s2w(mouse.sx, mouse.sy);
+  mouse.wx = w.x; mouse.wy = w.y;
+  mouse.tx = Math.floor(w.x); mouse.ty = Math.floor(w.y);
+}
+
+/* --- selection --- */
+function selectKind(kind) {
+  sel.del = false;
+  sel.kind = (sel.kind === kind) ? null : kind;
+  closePanel();
+  updateHotbarSel();
+}
+function toggleDelete() {
+  sel.kind = null;
+  sel.del = !sel.del;
+  closePanel();
+  updateHotbarSel();
+}
+function clearSel() { sel.kind = null; sel.del = false; updateHotbarSel(); }
+
+/* --- drag helpers --- */
+// Step tile-by-tile from the last drag tile to (tx,ty), placing as we go.
+// Belts auto-orient along the drag path (including the previously laid one).
+function dragPlaceTo(tx, ty) {
+  let lx = drag.lastTx, ly = drag.lastTy, guard = 0;
+  while ((lx !== tx || ly !== ty) && guard++ < 512) {
+    const d = Math.abs(tx - lx) >= Math.abs(ty - ly) ? (tx > lx ? 0 : 2) : (ty > ly ? 1 : 3);
+    const nx = lx + DIRS[d][0], ny = ly + DIRS[d][1];
+    if (sel.kind === 'belt') {
+      sel.rot = d;
+      if (drag.prevBelt && bAt(lx, ly) === drag.prevBelt) drag.prevBelt.dir = d;
+      if (tryPlace('belt', nx, ny, d, true)) drag.prevBelt = bAt(nx, ny);
+    } else {
+      tryPlace(sel.kind, nx, ny, sel.rot, true);
+    }
+    lx = nx; ly = ny;
+  }
+  if (sel.kind === 'belt') rebuildBeltNet();
+  drag.lastTx = tx; drag.lastTy = ty;
+}
+
+function dragDeleteTo(tx, ty) {
+  let lx = drag.lastTx, ly = drag.lastTy, guard = 0;
+  while ((lx !== tx || ly !== ty) && guard++ < 512) {
+    const d = Math.abs(tx - lx) >= Math.abs(ty - ly) ? (tx > lx ? 0 : 2) : (ty > ly ? 1 : 3);
+    lx += DIRS[d][0]; ly += DIRS[d][1];
+    const b = bAt(lx, ly);
+    if (b) removeBuilding(b);
+  }
+  drag.lastTx = tx; drag.lastTy = ty;
+}
+
+/* --- event wiring --- */
+function initInput() {
+  cv.addEventListener('pointerdown', e => {
+    mouse.sx = e.clientX; mouse.sy = e.clientY; updateMouseWorld();
+    if (e.button === 1) { // middle: pan
+      e.preventDefault();
+      drag.mode = 'pan'; drag.sx = e.clientX; drag.sy = e.clientY;
+      return;
+    }
+    if (e.button !== 0) return;
+    const { tx, ty } = mouse;
+    if (sel.del) {
+      const b = bAt(tx, ty);
+      if (b) removeBuilding(b);
+      drag.mode = 'del'; drag.lastTx = tx; drag.lastTy = ty;
+    } else if (sel.kind) {
+      drag.prevBelt = null;
+      if (tryPlace(sel.kind, tx, ty, sel.rot) && sel.kind === 'belt') drag.prevBelt = bAt(tx, ty);
+      drag.mode = 'place'; drag.lastTx = tx; drag.lastTy = ty;
+    } else {
+      const b = bAt(tx, ty);
+      if (b) { openPanel(b); }
+      else {
+        closePanel();
+        if (resources[idx(tx, ty)] && inB(tx, ty)) {
+          handMine(tx, ty);
+          drag.mode = 'mine';
+        } else { // drag on empty ground pans the camera
+          drag.mode = 'maybe-pan'; drag.sx = e.clientX; drag.sy = e.clientY;
+        }
+      }
+    }
+  });
+
+  window.addEventListener('pointermove', e => {
+    const onCanvas = e.target === cv;
+    mouse.onUI = !onCanvas;
+    mouse.sx = e.clientX; mouse.sy = e.clientY;
+    updateMouseWorld();
+    if (drag.mode === 'maybe-pan' &&
+        Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) > 6) drag.mode = 'pan';
+    if (drag.mode === 'pan') {
+      cam.x -= (e.clientX - drag.sx) / cam.s;
+      cam.y -= (e.clientY - drag.sy) / cam.s;
+      drag.sx = e.clientX; drag.sy = e.clientY;
+      clampCam();
+    } else if (drag.mode === 'place' && !mouse.onUI) {
+      if (mouse.tx !== drag.lastTx || mouse.ty !== drag.lastTy) dragPlaceTo(mouse.tx, mouse.ty);
+    } else if (drag.mode === 'del' && !mouse.onUI) {
+      if (mouse.tx !== drag.lastTx || mouse.ty !== drag.lastTy) dragDeleteTo(mouse.tx, mouse.ty);
+    }
+    updateWorldTip();
+  });
+
+  window.addEventListener('pointerup', () => { drag.mode = null; drag.prevBelt = null; });
+  window.addEventListener('blur',      () => { drag.mode = null; });
+
+  cv.addEventListener('contextmenu', e => {
+    e.preventDefault();
+    mouse.sx = e.clientX; mouse.sy = e.clientY; updateMouseWorld();
+    if (sel.kind || sel.del) { clearSel(); return; }
+    const b = bAt(mouse.tx, mouse.ty);
+    if (b) removeBuilding(b);
+  });
+
+  cv.addEventListener('wheel', e => {
+    e.preventDefault();
+    const before = s2w(e.clientX, e.clientY);
+    cam.s = clamp(cam.s * (e.deltaY < 0 ? 1.2 : 1 / 1.2), 6, 64);
+    // keep the world point under the cursor fixed while zooming
+    cam.x = before.x - (e.clientX - W / 2) / cam.s;
+    cam.y = before.y - (e.clientY - H / 2) / cam.s;
+    clampCam();
+    updateMouseWorld();
+  }, { passive: false });
+
+  window.addEventListener('keydown', e => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return; // leave browser shortcuts alone
+    const k = e.key.toLowerCase();
+    if (k === 'escape') {
+      if (!document.getElementById('help').classList.contains('hidden')) { toggleHelp(false); return; }
+      if (!document.getElementById('victory').classList.contains('hidden')) { hideVictory(); return; }
+      if (selectedB) { closePanel(); return; }
+      clearSel(); return;
+    }
+    if (k === 'h') { toggleHelp(); return; }
+    if (k === 'q') { clearSel(); return; }
+    if (k === 'x') { toggleDelete(); return; }
+    if (k === 'r') {
+      if (sel.kind) { sel.rot = (sel.rot + 1) & 3; }
+      else {
+        const b = bAt(mouse.tx, mouse.ty);
+        if (b && BDEF[b.kind].dir) { b.dir = (b.dir + 1) & 3; rebuildBeltNet(); }
+      }
+      return;
+    }
+    const n = parseInt(e.key, 10);
+    if (n >= 1 && n <= HOTBAR.length) { selectKind(HOTBAR[n - 1]); return; }
+    if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) {
+      keys[k] = true; e.preventDefault();
+    }
+  });
+  window.addEventListener('keyup', e => { keys[e.key.toLowerCase()] = false; });
+}
+
+const keys = {};
+function clampCam() {
+  cam.x = clamp(cam.x, 2, MAP_W - 2);
+  cam.y = clamp(cam.y, 2, MAP_H - 2);
+}
+function panByKeys(dt) {
+  const v = 620 / cam.s * dt; // constant screen-speed panning
+  let dx = 0, dy = 0;
+  if (keys['w'] || keys['arrowup']) dy -= 1;
+  if (keys['s'] || keys['arrowdown']) dy += 1;
+  if (keys['a'] || keys['arrowleft']) dx -= 1;
+  if (keys['d'] || keys['arrowright']) dx += 1;
+  if (dx || dy) { cam.x += dx * v; cam.y += dy * v; clampCam(); updateMouseWorld(); }
+}
+/* ------------------------------------------------------------------ */
+/* 7. RENDERING                                                        */
+/* ------------------------------------------------------------------ */
+let dpr = 1, frameDt = 0;
+
+function circle(g, x, y, r) { g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); }
+function rrPath(g, x, y, w, h, r) {
+  g.beginPath();
+  g.moveTo(x + r, y);
+  g.arcTo(x + w, y, x + w, y + h, r);
+  g.arcTo(x + w, y + h, x, y + h, r);
+  g.arcTo(x, y + h, x, y, r);
+  g.arcTo(x, y, x + w, y, r);
+  g.closePath();
+}
+
+/* --- item icons (simple geometric shapes, color-coded per item) --- */
+function drawItem(g, t, x, y, r) {
+  const def = ITEMS[t], c = def.color;
+  if (r < 2.5) { g.fillStyle = c; circle(g, x, y, Math.max(1.4, r)); g.fill(); return; }
+  switch (def.shape) {
+    case 'ore':
+      g.fillStyle = c; circle(g, x, y, r); g.fill();
+      g.fillStyle = shade(c, 1.35); circle(g, x - r * 0.32, y - r * 0.32, r * 0.42); g.fill();
+      g.strokeStyle = shade(c, 0.55); g.lineWidth = Math.max(1, r * 0.18);
+      circle(g, x, y, r); g.stroke();
+      break;
+    case 'plate': {
+      const w = r * 1.75;
+      g.fillStyle = c; rrPath(g, x - w / 2, y - w / 2, w, w, r * 0.4); g.fill();
+      g.strokeStyle = shade(c, 0.6); g.lineWidth = Math.max(1, r * 0.16); g.stroke();
+      g.strokeStyle = shade(c, 1.25); g.lineWidth = Math.max(1, r * 0.14);
+      g.beginPath(); g.moveTo(x - w * 0.26, y - w * 0.26); g.lineTo(x + w * 0.1, y - w * 0.26); g.stroke();
+      break;
+    }
+    case 'gear':
+      g.fillStyle = c;
+      for (let i = 0; i < 6; i++) {
+        const a = i * Math.PI / 3;
+        circle(g, x + Math.cos(a) * r * 0.78, y + Math.sin(a) * r * 0.78, r * 0.34); g.fill();
+      }
+      circle(g, x, y, r * 0.82); g.fill();
+      g.fillStyle = '#22242a'; circle(g, x, y, r * 0.34); g.fill();
+      break;
+    case 'circuit': {
+      const w = r * 1.75;
+      g.fillStyle = c; rrPath(g, x - w / 2, y - w / 2, w, w, r * 0.25); g.fill();
+      g.strokeStyle = shade(c, 0.55); g.lineWidth = Math.max(1, r * 0.14);
+      g.beginPath();
+      g.moveTo(x - w * 0.28, y - w * 0.28); g.lineTo(x - w * 0.28, y + w * 0.28);
+      g.moveTo(x, y - w * 0.28); g.lineTo(x, y + w * 0.28);
+      g.stroke();
+      g.fillStyle = '#e8c86a'; circle(g, x + w * 0.22, y + w * 0.1, r * 0.22); g.fill();
+      break;
+    }
+    case 'flask':
+      g.fillStyle = c; circle(g, x, y + r * 0.18, r * 0.85); g.fill();
+      g.fillRect(x - r * 0.3, y - r * 0.95, r * 0.6, r * 0.75);
+      g.fillStyle = '#e9e9ee'; g.fillRect(x - r * 0.4, y - r * 1.05, r * 0.8, r * 0.3);
+      g.fillStyle = 'rgba(255,255,255,0.35)'; circle(g, x - r * 0.3, y, r * 0.22); g.fill();
+      break;
+  }
+}
+
+/* --- small shared glyphs --- */
+function chevPath(g, x, y, d, h) { // '>' pointing along direction d
+  const ca = Math.cos(DIR_ANGLE[d]), sa = Math.sin(DIR_ANGLE[d]);
+  g.moveTo(x - ca * h - sa * h * 1.2, y - sa * h + ca * h * 1.2);
+  g.lineTo(x + ca * h, y + sa * h);
+  g.lineTo(x - ca * h + sa * h * 1.2, y - sa * h - ca * h * 1.2);
+}
+function drawDirMarker(g, px, py, s, d) { // small triangle at the output edge
+  const cx = px + s / 2 + DIRS[d][0] * s * 0.34, cy = py + s / 2 + DIRS[d][1] * s * 0.34;
+  const ca = Math.cos(DIR_ANGLE[d]), sa = Math.sin(DIR_ANGLE[d]), h = s * 0.1;
+  g.fillStyle = 'rgba(255,255,255,0.55)';
+  g.beginPath();
+  g.moveTo(cx + ca * h, cy + sa * h);
+  g.lineTo(cx - ca * h - sa * h * 1.3, cy - sa * h + ca * h * 1.3);
+  g.lineTo(cx - ca * h + sa * h * 1.3, cy - sa * h - ca * h * 1.3);
+  g.closePath(); g.fill();
+}
+function drawBolt(g, x, y, s) { // yellow "no power" flash
+  const u = s * 0.05;
+  g.fillStyle = '#ffd23e';
+  g.beginPath();
+  g.moveTo(x + u, y - u * 5); g.lineTo(x - u * 3, y + u); g.lineTo(x - u * 0.5, y + u);
+  g.lineTo(x - u, y + u * 5); g.lineTo(x + u * 3, y - u); g.lineTo(x + u * 0.5, y - u);
+  g.closePath(); g.fill();
+}
+function progressBar(g, px, py, s, frac, color) {
+  if (s < 18) return;
+  const x = px + s * 0.12, y = py + s * 0.84, w = s * 0.76, h = Math.max(2, s * 0.08);
+  g.fillStyle = 'rgba(0,0,0,0.55)'; g.fillRect(x, y, w, h);
+  g.fillStyle = color; g.fillRect(x, y, w * clamp(frac, 0, 1), h);
+}
+
+/* --- belt tile (animated chevrons follow the same path items take) --- */
+function drawBelt(g, b, px, py, s, t) {
+  g.fillStyle = '#32363e';
+  g.fillRect(px + s * 0.04, py + s * 0.04, s * 0.92, s * 0.92);
+  g.strokeStyle = '#22252b'; g.lineWidth = Math.max(1, s * 0.05);
+  g.strokeRect(px + s * 0.07, py + s * 0.07, s * 0.86, s * 0.86);
+  if (s >= 11) {
+    const ph = (t * 1.25) % 1; // matches item speed exactly
+    g.strokeStyle = 'rgba(165,175,195,0.5)';
+    g.lineWidth = Math.max(1, s * 0.075); g.lineCap = 'round'; g.lineJoin = 'round';
+    g.beginPath();
+    for (let k = 0; k < 3; k++) {
+      const p = (ph + k / 3) % 1;
+      const wp = beltItemPos(b, p);
+      chevPath(g, px + (wp[0] - b.x) * s, py + (wp[1] - b.y) * s, p < 0.5 ? b.inDir : b.dir, s * 0.14);
+    }
+    g.stroke();
+  }
+}
+
+/* --- all other buildings --- */
+function drawBuilding(g, b, px, py, s, t) {
+  const cx = px + s / 2, cy = py + s / 2;
+  const base = (fill, border) => {
+    rrPath(g, px + s * 0.06, py + s * 0.06, s * 0.88, s * 0.88, s * 0.12);
+    g.fillStyle = fill; g.fill();
+    g.strokeStyle = border; g.lineWidth = Math.max(1, s * 0.05); g.stroke();
+  };
+  switch (b.kind) {
+    case 'belt': drawBelt(g, b, px, py, s, t); return;
+
+    case 'miner': {
+      base('#a8862c', '#6d5717');
+      // spinning drill head (visual only)
+      b.spinA = (b.spinA || 0) + frameDt * 5 * (b.working ? powerSat : 0);
+      g.fillStyle = '#6b5a1e'; circle(g, cx, cy, s * 0.3); g.fill();
+      g.strokeStyle = '#e6c35c'; g.lineWidth = Math.max(1, s * 0.07); g.lineCap = 'round';
+      g.beginPath();
+      for (let i = 0; i < 4; i++) {
+        const a = b.spinA + i * Math.PI / 2;
+        g.moveTo(cx, cy); g.lineTo(cx + Math.cos(a) * s * 0.26, cy + Math.sin(a) * s * 0.26);
+      }
+      g.stroke();
+      g.fillStyle = '#3f3411'; circle(g, cx, cy, s * 0.08); g.fill();
+      if (b.resT && s >= 16) drawItem(g, b.resT, px + s * 0.2, py + s * 0.8, s * 0.09);
+      if (!resources[idx(b.x, b.y)] && Math.sin(t * 6) > 0 && s >= 14) { // depleted warning
+        g.strokeStyle = '#e05555'; g.lineWidth = 2; circle(g, cx, cy, s * 0.38); g.stroke();
+      }
+      drawDirMarker(g, px, py, s, b.dir);
+      break;
+    }
+    case 'inserter':
+      base('#4a4f58', '#31353d');
+      g.fillStyle = '#2e3238'; circle(g, cx, cy, s * 0.14); g.fill();
+      drawDirMarker(g, px, py, s, b.dir);
+      break;
+
+    case 'furnace': {
+      base('#7c766d', '#57524b');
+      g.fillStyle = '#2a2724';
+      g.fillRect(px + s * 0.26, py + s * 0.34, s * 0.48, s * 0.42);
+      if (b.craft) {
+        g.fillStyle = `rgba(255,140,60,${0.45 + 0.3 * Math.sin(t * 7 + b.x)})`;
+        g.fillRect(px + s * 0.26, py + s * 0.34, s * 0.48, s * 0.42);
+        g.fillStyle = '#ffcf7a'; circle(g, cx, py + s * 0.55, s * 0.09); g.fill();
+      }
+      if (s >= 20) {
+        if (b.inN > 0) drawItem(g, b.inT, px + s * 0.16, py + s * 0.18, s * 0.09);
+        if (b.outN > 0) drawItem(g, b.outT, px + s * 0.84, py + s * 0.18, s * 0.09);
+      }
+      progressBar(g, px, py, s, b.craft ? b.prog : 0, '#ffa63e');
+      break;
+    }
+    case 'assembler': {
+      base('#41608f', '#2b4066');
+      g.fillStyle = '#54749f';
+      g.fillRect(px + s * 0.18, py + s * 0.18, s * 0.64, s * 0.5);
+      drawItem(g, 'gear', cx, py + s * 0.43, s * 0.16);
+      if (b.recipe) {
+        g.fillStyle = '#1d2b40'; circle(g, px + s * 0.8, py + s * 0.22, s * 0.16); g.fill();
+        drawItem(g, RECIPES[b.recipe].out, px + s * 0.8, py + s * 0.22, s * 0.1);
+      }
+      if (b.crafting) {
+        g.strokeStyle = `rgba(140,190,255,${0.35 + 0.3 * Math.sin(t * 6 + b.y)})`;
+        g.lineWidth = Math.max(1, s * 0.05);
+        rrPath(g, px + s * 0.06, py + s * 0.06, s * 0.88, s * 0.88, s * 0.12); g.stroke();
+      }
+      progressBar(g, px, py, s, b.crafting ? b.prog : 0, '#7ab2ff');
+      break;
+    }
+    case 'chest': {
+      base('#8a5a32', '#5c3b1e');
+      g.strokeStyle = '#5c3b1e'; g.lineWidth = Math.max(1, s * 0.05);
+      g.beginPath(); g.moveTo(px + s * 0.08, py + s * 0.36); g.lineTo(px + s * 0.92, py + s * 0.36); g.stroke();
+      g.fillStyle = '#d9b13c'; g.fillRect(cx - s * 0.1, py + s * 0.28, s * 0.2, s * 0.14);
+      const frac = chestTotal(b) / CHEST_CAP;
+      if (frac > 0) {
+        g.fillStyle = 'rgba(0,0,0,0.4)'; g.fillRect(px + s * 0.8, py + s * 0.44, s * 0.08, s * 0.42);
+        g.fillStyle = '#d9b13c';
+        g.fillRect(px + s * 0.8, py + s * (0.86 - 0.42 * frac), s * 0.08, s * 0.42 * frac);
+      }
+      break;
+    }
+    case 'generator': {
+      base('#733636', '#4a2222');
+      g.fillStyle = '#3a3a3f'; circle(g, px + s * 0.74, py + s * 0.26, s * 0.13); g.fill();
+      g.fillStyle = '#1d1d20'; circle(g, px + s * 0.74, py + s * 0.26, s * 0.07); g.fill();
+      g.fillStyle = '#26201c'; g.fillRect(px + s * 0.2, py + s * 0.42, s * 0.44, s * 0.38);
+      if (b.burn) { // flickering fire
+        const fl = 0.75 + 0.25 * Math.sin(t * 13 + b.x * 3.1);
+        g.fillStyle = '#ff9d3a';
+        g.beginPath();
+        g.moveTo(px + s * 0.26, py + s * 0.78); g.lineTo(px + s * 0.42, py + s * (0.78 - 0.3 * fl));
+        g.lineTo(px + s * 0.58, py + s * 0.78); g.closePath(); g.fill();
+        g.fillStyle = '#ffd05e';
+        circle(g, px + s * 0.42, py + s * 0.7, s * 0.07 * fl); g.fill();
+      }
+      const pips = Math.min(b.fuel, 5);
+      g.fillStyle = '#17171a';
+      for (let i = 0; i < pips; i++) g.fillRect(px + s * (0.14 + i * 0.15), py + s * 0.86, s * 0.09, s * 0.07);
+      if (!b.fuel && !b.energy && Math.sin(t * 6) > 0 && s >= 14) {
+        g.strokeStyle = '#e05555'; g.lineWidth = 2;
+        rrPath(g, px + s * 0.06, py + s * 0.06, s * 0.88, s * 0.88, s * 0.12); g.stroke();
+      }
+      break;
+    }
+    case 'solar': {
+      base('#27436e', '#18293f');
+      g.strokeStyle = '#152238'; g.lineWidth = Math.max(1, s * 0.045);
+      g.beginPath();
+      g.moveTo(cx, py + s * 0.1); g.lineTo(cx, py + s * 0.9);
+      g.moveTo(px + s * 0.1, cy); g.lineTo(px + s * 0.9, cy);
+      g.stroke();
+      g.strokeStyle = 'rgba(255,255,255,0.14)'; g.lineWidth = Math.max(1, s * 0.07);
+      g.beginPath(); g.moveTo(px + s * 0.22, py + s * 0.74); g.lineTo(px + s * 0.74, py + s * 0.22); g.stroke();
+      break;
+    }
+  }
+  // "insufficient power" flash on stalled consumers
+  if (BDEF[b.kind].power && b.working && powerSat < 0.55 && Math.sin(t * 8) > 0 && s >= 14)
+    drawBolt(g, cx, py + s * 0.28, s);
+}
+
+/* --- inserter arm (drawn above belt items) --- */
+function drawInserterArm(g, b, px, py, s, alpha) {
+  const cx = px + s / 2, cy = py + s / 2;
+  const sw = lerp(b.prevSwing, b.swing, alpha);
+  const a = DIR_ANGLE[b.dir] + Math.PI - Math.PI * sw; // behind → front
+  const hx = cx + Math.cos(a) * s * 0.72, hy = cy + Math.sin(a) * s * 0.72;
+  g.strokeStyle = '#2a2419'; g.lineWidth = Math.max(2, s * 0.16); g.lineCap = 'round';
+  g.beginPath(); g.moveTo(cx, cy); g.lineTo(hx, hy); g.stroke();
+  g.strokeStyle = '#e0a63f'; g.lineWidth = Math.max(1, s * 0.09);
+  g.beginPath(); g.moveTo(cx, cy); g.lineTo(hx, hy); g.stroke();
+  g.fillStyle = '#7a5c1c'; circle(g, hx, hy, s * 0.1); g.fill();
+  if (b.hold) drawItem(g, b.hold, hx, hy, s * 0.14);
+}
+
+/* --- cursor overlays: hover highlight, ghost preview, delete marker --- */
+const _ghost = { kind: null, b: null };
+function ghostStub(kind, x, y, dir) {
+  if (_ghost.kind !== kind) {
+    _ghost.kind = kind;
+    _ghost.b = makeBuilding(kind, x, y, dir);
+    if (kind === 'inserter') { _ghost.b.swing = 0.35; _ghost.b.prevSwing = 0.35; }
+  }
+  _ghost.b.x = x; _ghost.b.y = y; _ghost.b.dir = dir;
+  if (kind === 'belt') _ghost.b.inDir = dir;
+  return _ghost.b;
+}
+
+function drawPill(g, text, cx, cy) {
+  g.font = '600 12px system-ui, sans-serif';
+  const w = g.measureText(text).width + 16;
+  rrPath(g, cx - w / 2, cy - 19, w, 19, 6);
+  g.fillStyle = 'rgba(70,16,16,0.92)'; g.fill();
+  g.strokeStyle = '#a04040'; g.lineWidth = 1; g.stroke();
+  g.fillStyle = '#ffb0b0'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText(text, cx, cy - 9.5);
+  g.textAlign = 'left'; g.textBaseline = 'alphabetic';
+}
+
+function drawCursor(t) {
+  if (mouse.onUI || !inB(mouse.tx, mouse.ty)) return;
+  const s = cam.s, px = w2sX(mouse.tx), py = w2sY(mouse.ty);
+  if (sel.del) {
+    ctx.fillStyle = 'rgba(220,60,60,0.28)'; ctx.fillRect(px, py, s, s);
+    ctx.strokeStyle = '#e05555'; ctx.lineWidth = 2; ctx.strokeRect(px + 1, py + 1, s - 2, s - 2);
+  } else if (sel.kind) {
+    const err = canPlace(sel.kind, mouse.tx, mouse.ty);
+    const stub = ghostStub(sel.kind, mouse.tx, mouse.ty, sel.rot);
+    ctx.globalAlpha = 0.62;
+    drawBuilding(ctx, stub, px, py, s, t);
+    if (sel.kind === 'inserter') drawInserterArm(ctx, stub, px, py, s, 0);
+    ctx.globalAlpha = 1;
+    if (err) {
+      ctx.fillStyle = 'rgba(220,60,60,0.35)'; ctx.fillRect(px, py, s, s);
+      drawPill(ctx, err, px + s / 2, py - 6);
+    } else {
+      ctx.strokeStyle = 'rgba(130,220,130,0.8)'; ctx.lineWidth = 2;
+      ctx.strokeRect(px + 1, py + 1, s - 2, s - 2);
+    }
+    // pickup / drop hints for directional movers
+    if (sel.kind === 'inserter' || sel.kind === 'miner') {
+      const d = DIRS[sel.rot];
+      const fx = w2sX(mouse.tx + d[0]) + s / 2, fy = w2sY(mouse.ty + d[1]) + s / 2;
+      ctx.strokeStyle = 'rgba(255,214,110,0.9)'; ctx.lineWidth = Math.max(2, s * 0.07);
+      ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+      ctx.beginPath(); chevPath(ctx, fx, fy, sel.rot, s * 0.16); ctx.stroke();
+      if (sel.kind === 'inserter') { // pickup circle behind
+        const bx = w2sX(mouse.tx - d[0]) + s / 2, by = w2sY(mouse.ty - d[1]) + s / 2;
+        ctx.setLineDash([4, 4]);
+        circle(ctx, bx, by, s * 0.22); ctx.stroke();
+        ctx.setLineDash([]);
+      }
+    }
+  } else {
+    const b = bAt(mouse.tx, mouse.ty);
+    if (b) {
+      ctx.strokeStyle = 'rgba(255,255,255,0.4)'; ctx.lineWidth = 1.5;
+      ctx.strokeRect(px + 1, py + 1, s - 2, s - 2);
+    }
+  }
+}
+
+function drawFloaters() {
+  ctx.font = '700 13px system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  for (const f of floaters) {
+    ctx.globalAlpha = clamp(f.life, 0, 1);
+    ctx.strokeStyle = 'rgba(0,0,0,0.7)'; ctx.lineWidth = 3;
+    ctx.strokeText(f.text, w2sX(f.wx), w2sY(f.wy));
+    ctx.fillStyle = f.color;
+    ctx.fillText(f.text, w2sX(f.wx), w2sY(f.wy));
+  }
+  ctx.globalAlpha = 1;
+  ctx.textAlign = 'left';
+}
+
+/* --- full frame --- */
+function render(alpha, t) {
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.fillStyle = '#0b0d10';
+  ctx.fillRect(0, 0, W, H);
+  ctx.drawImage(ter, w2sX(0), w2sY(0), MAP_W * cam.s, MAP_H * cam.s);
+
+  const tl = s2w(0, 0), br = s2w(W, H);
+  const vx0 = Math.max(0, Math.floor(tl.x)), vy0 = Math.max(0, Math.floor(tl.y));
+  const vx1 = Math.min(MAP_W - 1, Math.floor(br.x)), vy1 = Math.min(MAP_H - 1, Math.floor(br.y));
+  const s = cam.s;
+
+  if (s >= 14) { // grid lines when zoomed in
+    ctx.strokeStyle = 'rgba(255,255,255,0.045)'; ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (let x = vx0; x <= vx1 + 1; x++) { const px = w2sX(x); ctx.moveTo(px, w2sY(vy0)); ctx.lineTo(px, w2sY(vy1 + 1)); }
+    for (let y = vy0; y <= vy1 + 1; y++) { const py = w2sY(y); ctx.moveTo(w2sX(vx0), py); ctx.lineTo(w2sX(vx1 + 1), py); }
+    ctx.stroke();
+  }
+  ctx.strokeStyle = 'rgba(140,160,190,0.3)'; ctx.lineWidth = 2;
+  ctx.strokeRect(w2sX(0), w2sY(0), MAP_W * cam.s, MAP_H * cam.s);
+
+  const vis = b => b.x >= vx0 - 1 && b.x <= vx1 + 1 && b.y >= vy0 - 1 && b.y <= vy1 + 1;
+
+  for (const b of buildings)
+    if (b.kind === 'belt' && vis(b)) drawBelt(ctx, b, w2sX(b.x), w2sY(b.y), s, t);
+
+  if (s >= 7) // items riding the belts, interpolated between sim ticks
+    for (const b of buildings)
+      if (b.kind === 'belt' && vis(b))
+        for (const it of b.items)
+          drawItem(ctx, it.t, w2sX(lerp(it.px, it.x, alpha)), w2sY(lerp(it.py, it.y, alpha)), s * 0.15);
+
+  for (const b of buildings)
+    if (b.kind !== 'belt' && vis(b)) drawBuilding(ctx, b, w2sX(b.x), w2sY(b.y), s, t);
+
+  for (const b of buildings)
+    if (b.kind === 'inserter' && vis(b)) drawInserterArm(ctx, b, w2sX(b.x), w2sY(b.y), s, alpha);
+
+  drawCursor(t);
+  drawFloaters();
+}
+/* ------------------------------------------------------------------ */
+/* 8. HTML UI                                                          */
+/* ------------------------------------------------------------------ */
+const $ = id => document.getElementById(id);
+const ui = {}; // cached elements, filled in initUI()
+
+/* --- generated icons (canvas → dataURL, no external assets) --- */
+const ICON_ITEM = {}, ICON_BLD = {};
+let ICON_DEL = '';
+function makeIcons() {
+  const mk = draw => {
+    const c = document.createElement('canvas');
+    c.width = 48; c.height = 48;
+    draw(c.getContext('2d'));
+    return c.toDataURL();
+  };
+  for (const t in ITEMS) ICON_ITEM[t] = mk(g => drawItem(g, t, 24, 24, 13));
+  for (const k in BDEF) ICON_BLD[k] = mk(g => {
+    const stub = ghostStub(k, 0, 0, 0);
+    drawBuilding(g, stub, 4, 4, 40, 0.35);
+    if (k === 'inserter') drawInserterArm(g, stub, 4, 4, 40, 0);
+    _ghost.kind = null; // don't leak icon stubs into the world ghost cache
+  });
+  ICON_DEL = mk(g => {
+    g.strokeStyle = '#e05555'; g.lineWidth = 6; g.lineCap = 'round';
+    g.beginPath();
+    g.moveTo(12, 12); g.lineTo(36, 36);
+    g.moveTo(36, 12); g.lineTo(12, 36);
+    g.stroke();
+  });
+}
+
+function iconImg(src, cls) { return `<img src="${src}"${cls ? ` class="${cls}"` : ''} draggable="false">`; }
+function costHTML(cost) {
+  let h = '';
+  for (const t in cost) {
+    const ok = invCount(t) >= cost[t];
+    h += `<span class="${ok ? 'have' : 'lack'}">${cost[t]} × ${ITEMS[t].name} <span style="opacity:.65">(${fmt(invCount(t))})</span></span>`;
+  }
+  return h;
+}
+
+/* --- tooltip --- */
+let tipFromUI = false;
+function showTip(html, x, y) {
+  const el = ui.tooltip;
+  el.innerHTML = html;
+  el.classList.remove('hidden');
+  const r = el.getBoundingClientRect();
+  el.style.left = Math.min(x + 16, W - r.width - 8) + 'px';
+  el.style.top = Math.min(y + 16, H - r.height - 8) + 'px';
+}
+function hideTip() { ui.tooltip.classList.add('hidden'); }
+
+function updateWorldTip() {
+  if (mouse.onUI) { if (!tipFromUI) hideTip(); return; }
+  if (sel.kind || sel.del || drag.mode) { hideTip(); return; }
+  if (!inB(mouse.tx, mouse.ty)) { hideTip(); return; }
+  const b = bAt(mouse.tx, mouse.ty);
+  if (b) {
+    showTip(`<div class="tname">${BDEF[b.kind].name}</div><div class="tdesc">${summary(b)}</div>`, mouse.sx, mouse.sy);
+    return;
+  }
+  const r = resources[idx(mouse.tx, mouse.ty)];
+  if (r) {
+    showTip(`<div class="tname">${ITEMS[r.type].name}</div><div class="tdesc">${fmt(r.amount)} remaining · click / hold to hand-mine</div>`, mouse.sx, mouse.sy);
+    return;
+  }
+  hideTip();
+}
+
+function summary(b) {
+  switch (b.kind) {
+    case 'belt': return b.items.length ? b.items.length + ' item(s) in transit' : 'Empty';
+    case 'miner': {
+      const res = resources[idx(b.x, b.y)];
+      return res ? `${ITEMS[res.type].name} · ${fmt(res.amount)} left · buffer ${b.buf}/${MINER_BUF}`
+                 : 'Ore depleted';
+    }
+    case 'inserter': return b.hold ? 'Moving ' + ITEMS[b.hold].name : 'Idle';
+    case 'furnace':
+      return b.craft ? `Smelting ${ITEMS[b.craft].name} · ${(b.prog * 100) | 0}%`
+           : b.inN > 0 ? 'Waiting' : 'Idle — feed it ore';
+    case 'assembler':
+      return b.recipe ? `${ITEMS[RECIPES[b.recipe].out].name}${b.crafting ? ` · ${(b.prog * 100) | 0}%` : ''}`
+                      : 'Click to choose a recipe';
+    case 'chest': return `${chestTotal(b)} / ${CHEST_CAP} items`;
+    case 'generator':
+      return b.burn ? 'Burning coal · ' + b.fuel + ' in reserve'
+           : (b.fuel || b.energy) ? 'Standing by' : 'NO FUEL — insert coal';
+    case 'solar': return SOLAR_KW + ' kW, always on';
+  }
+  return '';
+}
+
+/* --- toasts --- */
+let lastToast = '', lastToastAt = 0;
+function toast(msg, good) {
+  const now = performance.now();
+  if (msg === lastToast && now - lastToastAt < 1200) return;
+  lastToast = msg; lastToastAt = now;
+  const el = document.createElement('div');
+  el.className = 'toast' + (good ? ' goodT' : '');
+  el.textContent = msg;
+  ui.toasts.appendChild(el);
+  setTimeout(() => el.classList.add('fade'), 2100);
+  setTimeout(() => el.remove(), 2700);
+}
+
+/* --- hotbar --- */
+function buildHotbar() {
+  const bar = ui.hotbar;
+  HOTBAR.forEach((kind, i) => {
+    const d = document.createElement('div');
+    d.className = 'slot'; d.id = 'slot-' + kind;
+    d.innerHTML = `<span class="key">${i + 1}</span>${iconImg(ICON_BLD[kind])}`;
+    d.addEventListener('pointerdown', e => { e.preventDefault(); selectKind(kind); });
+    d.addEventListener('mouseenter', () => {
+      tipFromUI = true;
+      const def = BDEF[kind];
+      const r = d.getBoundingClientRect();
+      showTip(`<div class="tname">${def.name} <span style="color:var(--text-dim)">[${i + 1}]</span></div>` +
+              `<div class="tdesc">${def.desc}</div><div class="cost">${costHTML(def.cost)}</div>`,
+              r.left - 10, r.top - 160);
+    });
+    d.addEventListener('mouseleave', () => { tipFromUI = false; hideTip(); });
+    bar.appendChild(d);
+  });
+  const del = document.createElement('div');
+  del.className = 'slot deltool'; del.id = 'slot-del';
+  del.innerHTML = `<span class="key">X</span>${iconImg(ICON_DEL)}`;
+  del.addEventListener('pointerdown', e => { e.preventDefault(); toggleDelete(); });
+  del.addEventListener('mouseenter', () => {
+    tipFromUI = true;
+    const r = del.getBoundingClientRect();
+    showTip(`<div class="tname">Demolish <span style="color:var(--text-dim)">[X]</span></div>` +
+            `<div class="tdesc">Remove buildings for a full refund. Drag to clear areas.</div>`,
+            r.left - 10, r.top - 90);
+  });
+  del.addEventListener('mouseleave', () => { tipFromUI = false; hideTip(); });
+  bar.appendChild(del);
+}
+function updateHotbarSel() {
+  for (const kind of HOTBAR)
+    $('slot-' + kind).classList.toggle('selected', sel.kind === kind);
+  $('slot-del').classList.toggle('selected', sel.del);
+}
+function refreshHotbar() {
+  for (const kind of HOTBAR)
+    $('slot-' + kind).classList.toggle('poor', !canAfford(BDEF[kind].cost));
+}
+
+/* --- inventory & hand crafting --- */
+function refreshInv() {
+  let h = '';
+  for (const t of ITEM_ORDER) {
+    if (!invCount(t)) continue;
+    h += `<div class="irow">${iconImg(ICON_ITEM[t])}<span>${ITEMS[t].name}</span><span class="cnt">${fmt(invCount(t))}</span></div>`;
+  }
+  ui.invList.innerHTML = h || '<div style="color:var(--text-dim)">empty — click ore to hand-mine</div>';
+
+  let c = '';
+  for (const rid of HAND_RECIPES) {
+    const r = RECIPES[rid];
+    const cost = Object.entries(r.in).map(([t, n]) => n + ' ' + ITEMS[t].name).join(' + ');
+    c += `<button class="btn craftbtn${canAfford(r.in) ? '' : ' disabled'}" onpointerdown="handCraftUI('${rid}')">` +
+         `${iconImg(ICON_ITEM[r.out])}<span>${ITEMS[r.out].name}</span><span class="cost">${cost}</span></button>`;
+  }
+  ui.craftList.innerHTML = c;
+}
+function handCraftUI(rid) {
+  handCraft(rid);
+  refreshInv(); refreshHotbar(); invDirty = false;
+}
+
+/* --- status panel --- */
+function refreshStatus() {
+  const usage = Math.min(powerDemand, powerSupply);
+  ui.powerFill.style.width = (powerSupply > 0 ? Math.min(1, powerDemand / powerSupply) * 100 : 0) + '%';
+  if (powerDemand > 0 && powerSupply <= 0) {
+    ui.powerText.textContent = 'NO POWER'; ui.powerText.style.color = 'var(--bad)';
+  } else {
+    ui.powerText.textContent = `${Math.round(usage)} / ${Math.round(powerSupply)} kW`;
+    ui.powerText.style.color = powerSat < 1 ? 'var(--bad)' : '';
+  }
+  const sci = totalProduced[GOAL_ITEM] || 0;
+  ui.goalFill.style.width = Math.min(1, sci / GOAL_N) * 100 + '%';
+  ui.goalText.textContent = `${sci} / ${GOAL_N}`;
+  ui.timeText.textContent = fmtTime(stats.timeMs);
+  ui.bldText.textContent = buildings.length;
+  let h = '';
+  for (const o of OBJECTIVES)
+    h += `<div class="obj${o.done ? ' done' : ''}"><span class="tick">${o.done ? '✔' : '○'}</span>${o.text}</div>`;
+  ui.objList.innerHTML = h;
+}
+
+/* --- building info panel --- */
+function openPanel(b) { selectedB = b; refreshBuildingPanel(); ui.bPanel.classList.remove('hidden'); }
+function closePanel() { selectedB = null; ui.bPanel.classList.add('hidden'); }
+
+function chipHTML(t, n) { return `<span class="chip">${iconImg(ICON_ITEM[t])}${fmt(n)}</span>`; }
+function barHTML(frac, color) {
+  return `<div class="bar" style="margin:6px 0"><div class="fill" style="width:${clamp(frac, 0, 1) * 100}%;background:${color}"></div></div>`;
+}
+function insBtns(b, types, n) { // "+n item" load-from-inventory buttons
+  let h = '';
+  for (const t of types)
+    if (invCount(t) > 0)
+      h += `<button class="btn" data-act="ins" data-t="${t}" data-n="${n}">+${Math.min(n, invCount(t))} ${ITEMS[t].name}</button>`;
+  return h;
+}
+
+function refreshBuildingPanel() {
+  const b = selectedB;
+  if (!b) return;
+  const def = BDEF[b.kind];
+  let h = `<div class="bhead">${iconImg(ICON_BLD[b.kind])}<span class="bname">${def.name}</span>` +
+          `<button class="btn x" data-act="close">✕</button></div>`;
+
+  switch (b.kind) {
+    case 'miner': {
+      const res = resources[idx(b.x, b.y)];
+      h += `<div class="slotrow"><span class="lbl">Deposit</span>` +
+           (res ? `${iconImg(ICON_ITEM[res.type])}<span>${ITEMS[res.type].name} · ${fmt(res.amount)}</span>`
+                : `<span style="color:var(--bad)">depleted</span>`) + `</div>`;
+      h += `<div class="slotrow"><span class="lbl">Buffer</span>` +
+           (b.buf ? chipHTML(b.resT, b.buf) + `<button class="btn" data-act="take" data-t="all">Take</button>` : '<span style="color:var(--text-dim)">—</span>') + `</div>`;
+      h += barHTML(b.prog, '#e6c35c');
+      h += `<div style="color:var(--text-dim);font-size:11px">Drops onto the tile its arrow points at.</div>`;
+      break;
+    }
+    case 'furnace': {
+      h += `<div class="slotrow"><span class="lbl">Input</span>` +
+           (b.inN ? chipHTML(b.inT, b.inN) : '<span style="color:var(--text-dim)">—</span>') + `</div>`;
+      h += `<div class="slotrow">${insBtns(b, Object.keys(SMELT).filter(t => b.inN === 0 || b.inT === t), 5)}</div>`;
+      h += barHTML(b.craft ? b.prog : 0, '#ffa63e');
+      h += `<div class="slotrow"><span class="lbl">Output</span>` +
+           (b.outN ? chipHTML(b.outT, b.outN) + `<button class="btn" data-act="take" data-t="out">Take</button>` : '<span style="color:var(--text-dim)">—</span>') + `</div>`;
+      break;
+    }
+    case 'assembler': {
+      h += `<div class="slotrow"><span class="lbl">Recipe</span>`;
+      for (const rid of ASSEMBLER_RECIPES)
+        h += `<button class="btn rec${b.recipe === rid ? ' sel' : ''}" data-act="recipe" data-r="${rid}" title="${ITEMS[RECIPES[rid].out].name}">${iconImg(ICON_ITEM[RECIPES[rid].out])}</button>`;
+      h += `</div>`;
+      const r = b.recipe && RECIPES[b.recipe];
+      if (r) {
+        for (const t in r.in) {
+          h += `<div class="slotrow"><span class="lbl">${ITEMS[t].name}</span>${chipHTML(t, b.ins[t] || 0)}` +
+               `<span style="color:var(--text-dim);font-size:11px">need ${r.in[t]}</span>` +
+               insBtns(b, [t], 5) + `</div>`;
+        }
+        h += barHTML(b.crafting ? b.prog : 0, '#7ab2ff');
+        h += `<div class="slotrow"><span class="lbl">Output</span>` +
+             (b.outN ? chipHTML(r.out, b.outN) + `<button class="btn" data-act="take" data-t="out">Take</button>` : '<span style="color:var(--text-dim)">—</span>') + `</div>`;
+      } else {
+        h += `<div style="color:var(--text-dim);font-size:12px;margin:4px 0">Pick a recipe above to start.</div>`;
+      }
+      break;
+    }
+    case 'chest': {
+      let chips = '';
+      for (const t of ITEM_ORDER) if (b.slots[t]) chips += chipHTML(t, b.slots[t]);
+      h += `<div class="slotrow">${chips || '<span style="color:var(--text-dim)">Empty</span>'}</div>`;
+      h += `<div class="slotrow"><span class="lbl">${chestTotal(b)} / ${CHEST_CAP}</span>` +
+           (chestTotal(b) ? `<button class="btn" data-act="take" data-t="all">Take all</button>` : '') + `</div>`;
+      break;
+    }
+    case 'generator': {
+      h += `<div class="slotrow"><span class="lbl">Fuel</span>${chipHTML('coal', b.fuel)}` +
+           insBtns(b, ['coal'], 10) + `</div>`;
+      h += barHTML(b.energy / COAL_KJ, '#ff9d3a');
+      h += `<div class="slotrow"><span class="lbl">Status</span><span>${b.burn ? 'Burning — supplying power' : (b.fuel || b.energy) ? 'Standing by' : '<span style="color:var(--bad)">No fuel!</span>'}</span></div>`;
+      break;
+    }
+    case 'belt':
+      h += `<div style="color:var(--text-dim);font-size:12px">${summary(b)}</div>`;
+      break;
+    case 'inserter':
+      h += `<div style="color:var(--text-dim);font-size:12px">${summary(b)}.<br>Picks up behind, drops in front.</div>`;
+      break;
+    case 'solar':
+      h += `<div style="color:var(--text-dim);font-size:12px">Supplying ${SOLAR_KW} kW.</div>`;
+      break;
+  }
+  h += `<div style="margin-top:10px;display:flex;gap:6px">` +
+       `<button class="btn danger" data-act="del">Remove (refund)</button></div>`;
+  ui.bPanel.innerHTML = h;
+}
+
+function takeFrom(b, what) {
+  switch (b.kind) {
+    case 'miner':
+      if (b.buf) { invAdd(b.resT, b.buf); b.buf = 0; } break;
+    case 'furnace':
+      if (b.outN) { invAdd(b.outT, b.outN); b.outN = 0; }
+      if (what === 'all' && b.inN) { invAdd(b.inT, b.inN); b.inN = 0; }
+      break;
+    case 'assembler':
+      if (b.outN && b.recipe) { invAdd(RECIPES[b.recipe].out, b.outN); b.outN = 0; } break;
+    case 'chest':
+      for (const t in b.slots) { invAdd(t, b.slots[t]); delete b.slots[t]; } break;
+  }
+}
+function setRecipe(b, rid) {
+  if (b.recipe === rid) return;
+  if (b.recipe) { // hand back anything loaded for the old recipe
+    for (const t in b.ins) if (b.ins[t]) invAdd(t, b.ins[t]);
+    if (b.outN) invAdd(RECIPES[b.recipe].out, b.outN);
+  }
+  b.recipe = rid; b.ins = {}; b.outN = 0; b.crafting = false; b.prog = 0;
+}
+
+function initPanelActions() {
+  ui.bPanel.addEventListener('pointerdown', e => {
+    const el = e.target.closest('[data-act]');
+    if (!el || !selectedB) return;
+    e.preventDefault();
+    const b = selectedB;
+    switch (el.dataset.act) {
+      case 'close': closePanel(); return;
+      case 'del': removeBuilding(b); return;
+      case 'recipe': setRecipe(b, el.dataset.r); break;
+      case 'take': takeFrom(b, el.dataset.t); break;
+      case 'ins': {
+        const t = el.dataset.t;
+        let n = Math.min(+el.dataset.n, invCount(t));
+        while (n-- > 0 && depositTo(b, t)) invAdd(t, -1);
+        break;
+      }
+    }
+    refreshBuildingPanel();
+  });
+}
+
+/* --- help & victory --- */
+function toggleHelp(force) {
+  const el = $('help');
+  const show = force !== undefined ? force : el.classList.contains('hidden');
+  el.classList.toggle('hidden', !show);
+}
+function buildHelp() {
+  let h = '';
+  for (const rid of ['iron-plate', 'copper-plate', 'gear', 'circuit', 'science']) {
+    const r = RECIPES[rid];
+    let row = '';
+    for (const t in r.in) row += `<span>${r.in[t]}×</span>${iconImg(ICON_ITEM[t])}`;
+    row += `<span class="arr">→</span>${iconImg(ICON_ITEM[r.out])}<span>${ITEMS[r.out].name}</span>`;
+    row += `<span class="via">${r.machine}${r.hand ? ' / hand' : ''} · ${r.time}s</span>`;
+    h += `<div class="reciperow">${row}</div>`;
+  }
+  $('recipeList').innerHTML = h;
+}
+function showVictory() {
+  const totalItems = Object.values(totalProduced).reduce((a, b) => a + b, 0);
+  $('victoryBody').innerHTML =
+    `<h1>🏆 Factory complete!</h1>
+     <p>Your automated production line has delivered <b>${GOAL_N} Science Packs</b>. From raw ore to
+     finished science — no hands required.</p>
+     <div class="statgrid">
+       <div class="sg"><div class="v">${fmtTime(stats.timeMs)}</div><div class="l">time elapsed</div></div>
+       <div class="sg"><div class="v">${stats.placed}</div><div class="l">buildings placed</div></div>
+       <div class="sg"><div class="v">${fmt(totalItems)}</div><div class="l">items produced</div></div>
+       <div class="sg"><div class="v">${totalProduced[GOAL_ITEM] || 0}</div><div class="l">science packs</div></div>
+     </div>
+     <p style="color:var(--text-dim)">The belts keep rolling — stay and grow the factory as long as you like.</p>
+     <div style="text-align:center;margin-top:10px">
+       <button class="btn" style="padding:7px 26px;font-size:14px" onclick="hideVictory()">Keep playing ▶</button>
+     </div>`;
+  $('victory').classList.remove('hidden');
+}
+function hideVictory() { $('victory').classList.add('hidden'); }
+
+/* ------------------------------------------------------------------ */
+/* 9. MAIN LOOP & INIT                                                 */
+/* ------------------------------------------------------------------ */
+function resize() {
+  dpr = window.devicePixelRatio || 1;
+  W = window.innerWidth; H = window.innerHeight;
+  cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+  cv.style.width = W + 'px'; cv.style.height = H + 'px';
+}
+
+let lastTs = 0, acc = 0;
+function loop(ts) {
+  if (!lastTs) lastTs = ts;
+  frameDt = Math.min(0.25, (ts - lastTs) / 1000);
+  lastTs = ts;
+  acc += frameDt * 1000;
+  let guard = 0;
+  while (acc >= TICK_MS && guard++ < 5) { tick(); acc -= TICK_MS; }
+  if (acc >= TICK_MS) acc = 0; // dropped ticks after a long stall
+  panByKeys(frameDt);
+  render(acc / TICK_MS, ts / 1000);
+  requestAnimationFrame(loop);
+}
+
+function initUI() {
+  for (const id of ['tooltip', 'toasts', 'hotbar', 'invList', 'craftList', 'bPanel',
+                    'powerFill', 'powerText', 'goalFill', 'goalText', 'timeText',
+                    'bldText', 'objList'])
+    ui[id] = $(id);
+}
+
+function init() {
+  initUI();
+  resize();
+  window.addEventListener('resize', resize);
+  genWorld();
+  buildTerrain();
+  makeIcons();
+  buildHotbar();
+  buildHelp();
+  initPanelActions();
+  initInput();
+  rebuildBeltNet();
+  refreshInv();
+  refreshHotbar();
+  refreshStatus();
+  invDirty = false;
+  requestAnimationFrame(loop);
+}
+init();
+</script>
+</body>
+</html>
