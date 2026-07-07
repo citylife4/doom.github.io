@@ -86,6 +86,16 @@
   #pauseScreen { background:rgba(0,0,0,.72); }
   .hidden { display:none !important; }
 
+  /* ---------- co-op lobby ---------- */
+  #coopBox { margin-top:18px; }
+  .cooptitle { color:#666; font-size:12px; letter-spacing:3px; margin-bottom:8px; }
+  #joinCode { background:#111; border:2px solid #444; color:#ffd24a; font-family:inherit;
+    font-size:16px; font-weight:bold; letter-spacing:4px; width:92px; padding:8px 6px;
+    text-align:center; text-transform:uppercase; vertical-align:middle; }
+  #joinCode:focus { outline:none; border-color:#ffd24a; }
+  #coopStatus { color:#8fc; font-size:13px; letter-spacing:1px; margin-top:8px; min-height:18px; }
+  #coopStatus b { color:#ffd24a; font-size:20px; letter-spacing:6px; }
+
   /* ---------- touch controls (shown only on touch devices) ---------- */
   #touchControls { position:absolute; inset:0; z-index:35; pointer-events:none; }
   #touchLook { position:absolute; inset:0; pointer-events:auto; }
@@ -110,6 +120,8 @@
 
   /* ---------- small screens (narrow or short = phones) ---------- */
   @media (max-width:820px), (max-height:480px) {
+    .screen { overflow-y:auto; justify-content:flex-start; padding:16px 0; }
+    .screen h1 { margin-top:6px; }
     #hud { height:56px; gap:3px; padding:4px 4px; }
     .hudblock { min-width:0; padding:2px 6px; flex:1; }
     .hudnum { font-size:20px; }
@@ -193,7 +205,21 @@
       <button class="diffbtn sel" data-diff="1">HURT ME PLENTY</button>
       <button class="diffbtn" data-diff="2">NIGHTMARE</button>
     </div>
+    <div class="diffrow" id="levelRow">
+      <button class="lvlbtn diffbtn sel" data-level="0">E1M1</button>
+      <button class="lvlbtn diffbtn" data-level="1">E1M2</button>
+      <button class="lvlbtn diffbtn" data-level="2">E1M3</button>
+    </div>
     <button class="btn" id="startBtn">START GAME</button>
+    <div id="coopBox">
+      <div class="cooptitle">&mdash; CO-OP (2 PLAYERS) &mdash;</div>
+      <div id="coopButtons">
+        <button class="btn small" id="hostBtn">HOST GAME</button>
+        <input id="joinCode" maxlength="4" placeholder="CODE" autocomplete="off">
+        <button class="btn small" id="joinBtn">JOIN</button>
+      </div>
+      <div id="coopStatus"></div>
+    </div>
   </div>
 
   <!-- DEATH SCREEN -->
@@ -203,12 +229,14 @@
     <button class="btn" id="respawnBtn">RESTART</button>
   </div>
 
-  <!-- WIN SCREEN -->
+  <!-- WIN / INTERMISSION SCREEN -->
   <div id="winScreen" class="screen hidden">
-    <h1 style="color:#6f6; text-shadow:0 0 20px rgba(80,255,80,.7),4px 4px 0 #030;">LEVEL COMPLETE</h1>
+    <h1 id="winTitle" style="color:#6f6; text-shadow:0 0 20px rgba(80,255,80,.7),4px 4px 0 #030;">LEVEL COMPLETE</h1>
     <div class="stats" id="winStats"></div>
+    <button class="btn" id="nextBtn">NEXT LEVEL</button>
     <button class="btn" id="againBtn">PLAY AGAIN</button>
     <button class="btn small" id="harderBtn">NEXT LOOP (+30% HARDER)</button>
+    <div class="sub" id="winWait"></div>
   </div>
 
   <!-- PAUSE -->
@@ -220,6 +248,7 @@
 </div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js"></script>
 <script>
 'use strict';
 /* =====================================================================
@@ -242,33 +271,90 @@ const RES_SCALE = 0.6;     // render at reduced res for retro chunk + speed
 //  r  red key         b  blue key
 //  h  medkit  a  armor  u  bullets  g  shells  o  rockets
 //  z  zombie  i  imp    t  tank demon
-const MAP_STR = [
-  "################################",
-  "#P.....#....z..#......#..h.....#",
-  "#......D.......#......D....i...#",
-  "#......#.u.....D..z...#....g...#",
-  "#......#.......#......#........#",
-  "##S########.##############D#####",
-  "#o.a#######.##############.#####",
-  "#####...z...........z..........#",
-  "#####.########.###########R#####",
-  "#.....i.##...z......##....t....#",
-  "#.......##..........##....b....#",
-  "#.......##.....h....##.........#",
-  "####D#####..........############",
-  "#.....i.#########.##############",
-  "#.r.....##............t........#",
-  "##########..g............u.....#",
-  "############D#######B###########",
-  "########..a.....#...i.....i....#",
-  "########.....o..#......t.......#",
-  "########.h......#.........h....#",
-  "#################......X.......#",
-  "#################..z........z..#",
-  "################################",
+const LEVELS = [
+  { name: 'E1M1: HANGAR', map: [
+    "################################",
+    "#P.....#....z..#......#..h.....#",
+    "#......D.......#......D....i...#",
+    "#......#.u.....D..z...#....g...#",
+    "#......#.......#......#........#",
+    "##S########.##############D#####",
+    "#o.a#######.##############.#####",
+    "#####...z...........z..........#",
+    "#####.########.###########R#####",
+    "#.....i.##...z......##....t....#",
+    "#.......##..........##....b....#",
+    "#.......##.....h....##.........#",
+    "####D#####..........############",
+    "#.....i.#########.##############",
+    "#.r.....##............t........#",
+    "##########..g............u.....#",
+    "############D#######B###########",
+    "########..a.....#...i.....i....#",
+    "########.....o..#......t.......#",
+    "########.h......#.........h....#",
+    "#################......X.......#",
+    "#################..z........z..#",
+    "################################",
+  ]},
+  { name: 'E1M2: TOXIN REFINERY', map: [
+    "################################",
+    "#P.....#.............#.....h...#",
+    "#......#.....z.......#...i.....#",
+    "#..u...D......a......D.....g...#",
+    "#......#.............#.........#",
+    "###D####..............#####R####",
+    "#..z...#................#......#",
+    "#......#................#..t...#",
+    "#..h...#....#####.......#......#",
+    "#......#....#.o.#.......#......#",
+    "#......#....##S##.......###D####",
+    "###D####................#......#",
+    "#..i...#................#......#",
+    "#......#.......t........#..b...#",
+    "#..r...#................#......#",
+    "#......#....z...........#......#",
+    "###########################B####",
+    "#........g............#........#",
+    "#.....................D...X....#",
+    "#..z......i...........#........#",
+    "#............u........#....z...#",
+    "################################",
+  ]},
+  { name: 'E1M3: CONTAINMENT AREA', map: [
+    "################################",
+    "#..z...#...........#......t....#",
+    "#......D.....i.....D...........#",
+    "#..P...#...........#....i......#",
+    "#......#...z...z...#......g....#",
+    "####S###.................##D####",
+    "#.o..#...................#.....#",
+    "#.a..#......#######......#..z..#",
+    "######......#.t...#......#.....#",
+    "#....#......#..b..#......#..i..#",
+    "#.h..D......#.....#......#.....#",
+    "#....#......###D###......#..u..#",
+    "#.z..#...................#.....#",
+    "#....#........z...z......###D###",
+    "##B###...................#.....#",
+    "#....#.......#######.....#..t..#",
+    "#.r..#.......#..h..#.....#.....#",
+    "#....#.......#..u..#.....###R###",
+    "#.i..#.......#.....#.....#.....#",
+    "#....#.......###D###.....#..X..#",
+    "#.g..#....t..............#.....#",
+    "################################",
+  ]},
 ];
-const MAP_H = MAP_STR.length;
-const MAP_W = Math.max(...MAP_STR.map(r => r.length));
+let MAP_STR = LEVELS[0].map;
+let MAP_H = MAP_STR.length;
+let MAP_W = Math.max(...MAP_STR.map(r => r.length));
+function setLevel(n) {
+  G.level = n;
+  MAP_STR = LEVELS[n].map;
+  MAP_H = MAP_STR.length;
+  MAP_W = Math.max(...MAP_STR.map(r => r.length));
+}
 const mapAt = (cx, cz) => {
   if (cx < 0 || cz < 0 || cx >= MAP_W || cz >= MAP_H) return '#';
   return MAP_STR[cz][cx] || '#';
@@ -443,6 +529,7 @@ window.addEventListener('resize', sizeRenderer);
 const G = {
   state: 'menu',          // menu | playing | dead | won
   paused: false,
+  level: 0,
   time: 0, startTime: 0,
   kills: 0, totalEnemies: 0,
   secretsFound: 0, totalSecrets: 0,
@@ -489,14 +576,21 @@ document.addEventListener('mousemove', e => {
   player.pitch = Math.max(-1.35, Math.min(1.35, player.pitch));
 });
 document.addEventListener('pointerlockchange', () => {
-  if (IS_TOUCH) return;
+  if (IS_TOUCH || NET.active) return; // no pausing mid co-op
   if (document.pointerLockElement !== canvas && G.state === 'playing') {
     G.paused = true;
     show('pauseScreen');
   }
 });
+canvas.addEventListener('click', () => { // regain mouse look (e.g. after Esc in co-op)
+  if (G.state === 'playing' && !G.paused && document.pointerLockElement !== canvas) lockPointer();
+});
 function lockPointer() {
-  if (!IS_TOUCH && canvas.requestPointerLock) canvas.requestPointerLock();
+  if (IS_TOUCH || !canvas.requestPointerLock) return;
+  try { // rejects/throws if the document isn't focused — not fatal
+    const r = canvas.requestPointerLock();
+    if (r && r.catch) r.catch(() => {});
+  } catch (e) {}
 }
 
 /* --------------------------- touch controls -------------------------- */
@@ -571,6 +665,7 @@ const touch = { moveX: 0, moveY: 0, run: false, fire: false };
   hold('wpnBtn',  () => { if (G.state === 'playing' && !G.paused) requestWeapon((player.weapon + 1) % 4); });
   hold('pauseBtn', () => {
     if (G.state !== 'playing' || G.paused) return;
+    if (NET.active) { showMessage("Can't pause in co-op!", '#ff5050'); return; }
     G.paused = true; show('pauseScreen');
   });
 })();
@@ -657,6 +752,7 @@ function buildLevel() {
       case 'P':
         player.pos.set(x, EYE_H, z);
         player.yaw = -Math.PI / 2; player.pitch = 0;
+        G.spawn = [x, z, player.yaw];
         break;
       case 'D': case 'R': case 'B': makeDoor(cx, cz, ch); break;
       case 'S': makeSecret(cx, cz); G.totalSecrets++; break;
@@ -676,6 +772,12 @@ function buildLevel() {
   G.totalEnemies = enemies.length;
   buildWeaponModels();
   buildMinimapStatic();
+  if (NET.active) { // partner avatar starts at the shared spawn point
+    NET.other.mesh = buildPartnerMesh();
+    NET.other.x = NET.other.tx = G.spawn[0];
+    NET.other.z = NET.other.tz = G.spawn[1];
+    NET.other.mesh.position.set(G.spawn[0], 0, G.spawn[1]);
+  }
 }
 
 function makeExit(cx, cz) {
@@ -719,6 +821,18 @@ function makeSecret(cx, cz) {
 }
 const doorPassable = d => d.openAmt > 0.75;
 
+function openDoor(d, fromNet) {
+  if (d.opening) return;
+  d.opening = true; SFX.door();
+  if (!fromNet && NET.active) netSend({ t: 'door', i: doors.indexOf(d) });
+}
+function openSecret(d, fromNet) {
+  if (d.opening) return;
+  d.opening = true; G.secretsFound++;
+  showMessage(fromNet ? 'Your partner found a secret!' : 'You found a secret!', '#ffd24a');
+  SFX.secret();
+  if (!fromNet && NET.active) netSend({ t: 'secret', i: doors.indexOf(d) });
+}
 function updateDoors(dt) {
   for (const d of doors) {
     d.msgCooldown -= dt;
@@ -726,10 +840,18 @@ function updateDoors(dt) {
     if (!d.secret && !d.opening) {
       const [x, z] = worldOf(d.cx, d.cz);
       const dist = Math.hypot(player.pos.x - x, player.pos.z - z);
-      if (dist < 2.6) {
-        if (d.type === 'R' && !player.keys.red)  { if (d.msgCooldown <= 0) { showMessage('You need the RED key', '#ff5050'); SFX.noAmmo(); d.msgCooldown = 1.5; } }
-        else if (d.type === 'B' && !player.keys.blue) { if (d.msgCooldown <= 0) { showMessage('You need the BLUE key', '#5080ff'); SFX.noAmmo(); d.msgCooldown = 1.5; } }
-        else { d.opening = true; SFX.door(); }
+      // the co-op partner trips doors too (keys are shared in co-op)
+      let near = dist < 2.6;
+      if (!near && NET.active && NET.other.joined && !NET.other.dead)
+        near = Math.hypot(NET.other.x - x, NET.other.z - z) < 2.6;
+      // alerted monsters shove plain doors open to hunt you down
+      if (!near && d.type === 'D' && (!NET.active || NET.isHost))
+        near = enemies.some(e => !e.dead && e.state === 'chase' &&
+          Math.hypot(e.pos.x - x, e.pos.z - z) < 2.2);
+      if (near) {
+        if (d.type === 'R' && !player.keys.red)  { if (dist < 2.6 && d.msgCooldown <= 0) { showMessage('You need the RED key', '#ff5050'); SFX.noAmmo(); d.msgCooldown = 1.5; } }
+        else if (d.type === 'B' && !player.keys.blue) { if (dist < 2.6 && d.msgCooldown <= 0) { showMessage('You need the BLUE key', '#5080ff'); SFX.noAmmo(); d.msgCooldown = 1.5; } }
+        else openDoor(d);
       }
     }
     if (d.opening && d.openAmt < 1) {
@@ -746,12 +868,11 @@ function useAction() { // E / Space — open secret walls in front of you
     const d = doors.find(d => d.cx === cx && d.cz === cz && !d.opening);
     if (d) {
       if (d.secret) {
-        d.opening = true; G.secretsFound++;
-        showMessage('You found a secret!', '#ffd24a'); SFX.secret();
+        openSecret(d);
       } else if ((d.type === 'R' && !player.keys.red) || (d.type === 'B' && !player.keys.blue)) {
         showMessage(`You need the ${d.type === 'R' ? 'RED' : 'BLUE'} key`, d.type === 'R' ? '#ff5050' : '#5080ff');
         SFX.noAmmo();
-      } else { d.opening = true; SFX.door(); }
+      } else openDoor(d);
       return;
     }
   }
@@ -807,6 +928,7 @@ function updatePlayer(dt) {
   if (keys.KeyD) ix += 1;
   ix += touch.moveX; iz += touch.moveY;
   ix = Math.max(-1, Math.min(1, ix)); iz = Math.max(-1, Math.min(1, iz));
+  if (player.dead) { ix = 0; iz = 0; } // co-op: waiting to respawn
   const running = keys.ShiftLeft || keys.ShiftRight || touch.run;
   const speed = running ? 8.2 : 5.2;
 
@@ -849,7 +971,7 @@ function updatePlayer(dt) {
 
   // exit check
   const [pcx, pcz] = cellOf(player.pos.x, player.pos.z);
-  if (exitCell && pcx === exitCell[0] && pcz === exitCell[1]) levelComplete();
+  if (!player.dead && exitCell && pcx === exitCell[0] && pcz === exitCell[1]) levelComplete();
 }
 
 function damagePlayer(dmg) {
@@ -958,7 +1080,7 @@ function updateWeapon(dt) {
   g.position.x = 0.33 + Math.sin(player.bobPhase) * Math.min(1, moving / 6) * 0.02;
   g.position.y = -0.3 + Math.abs(Math.sin(player.bobPhase * 2)) * Math.min(1, moving / 6) * 0.02;
   g.position.z = -0.65 + recoil * 0.09;
-  const firing = mouseDown || touch.fire;
+  const firing = (mouseDown || touch.fire) && !player.dead;
   if (chainSpin && player.weapon === 2 && firing) chainSpin.rotation.z += dt * 25;
 
   if (firing && player.fireTimer <= 0) fireWeapon();
@@ -975,7 +1097,20 @@ function fireWeapon() {
   muzzleLight.intensity = 2.6;
   if (player.weapon === 3) fireRocket();
   else fireHitscan(W);
+  // gunfire is loud: wake idle monsters, tell the co-op partner to play it too
+  if (!NET.active || NET.isHost) alertEnemies(player.pos.x, player.pos.z, 16);
+  if (NET.active) netSend({ t: 'fx', w: player.weapon });
   updateHUD();
+}
+// Route damage to an enemy: direct in single-player/host, via the wire as client.
+function hurtEnemy(e, dmg, atPoint) {
+  if (NET.active && !NET.isHost) {
+    const i = enemies.indexOf(e);
+    if (i >= 0) netSend({ t: 'dmg', i, d: dmg, p: [atPoint.x, atPoint.y, atPoint.z] });
+    if (atPoint) spawnParticles(atPoint, 0xaa1111, 6, 3, 0.4, 0.06); // instant feedback
+  } else {
+    damageEnemy(e, dmg, atPoint);
+  }
 }
 function fireHitscan(W) {
   const targets = wallRayTargets.concat(enemies.filter(e => !e.dead).map(e => e.hitbox));
@@ -988,7 +1123,7 @@ function fireHitscan(W) {
     if (!hits.length) continue;
     const h = hits[0];
     if (h.object.userData.enemy) {
-      damageEnemy(h.object.userData.enemy, W.dmg + Math.random() * 4, h.point);
+      hurtEnemy(h.object.userData.enemy, W.dmg + Math.random() * 4, h.point);
       hitAny = true;
     } else {
       spawnParticles(h.point, 0x999999, 4, 2.2, 0.3, 0.05); // wall puff
@@ -1007,27 +1142,38 @@ function hitMarker() {
 function fireRocket() {
   const dir = new THREE.Vector3();
   camera.getWorldDirection(dir);
-  const mesh = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.09, 0.4, 6),
-    new THREE.MeshLambertMaterial({ color: 0x888890 }));
-  mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
   const start = player.pos.clone().add(dir.clone().multiplyScalar(0.7));
   start.y = EYE_H - 0.15 + dir.y * 0.7;
+  const vel = dir.multiplyScalar(17);
+  spawnRocket(start, vel, false);
+  if (NET.active)
+    netSend({ t: 'rocket', f: [start.x, start.y, start.z], v: [vel.x, vel.y, vel.z] });
+}
+function spawnRocket(start, vel, visualOnly) {
+  const mesh = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.09, 0.4, 6),
+    new THREE.MeshLambertMaterial({ color: 0x888890 }));
+  mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), vel.clone().normalize());
   mesh.position.copy(start);
   const light = new THREE.PointLight(0xff8830, 1.1, 7);
   mesh.add(light);
   scene.add(mesh);
-  projectiles.push({ mesh, vel: dir.multiplyScalar(17), kind: 'rocket', life: 5 });
+  projectiles.push({ mesh, vel, kind: 'rocket', life: 5, visualOnly });
 }
-function fireEnemyBall(from, e) {
-  const target = player.pos.clone(); target.y = EYE_H - 0.3;
+function fireEnemyBall(from, e, tgt) {
+  const target = new THREE.Vector3(tgt ? tgt.x : player.pos.x, EYE_H - 0.3, tgt ? tgt.z : player.pos.z);
   const dir = target.sub(from).normalize();
+  spawnFireball(from, dir.multiplyScalar(11), e.def.dmg, false);
+  if (NET.active && NET.isHost)
+    netSend({ t: 'eball', f: [from.x, from.y, from.z], v: [dir.x, dir.y, dir.z], d: e.def.dmg });
+}
+function spawnFireball(from, vel, dmg, visualOnly) {
   const mesh = new THREE.Mesh(new THREE.SphereGeometry(0.14, 6, 6),
     new THREE.MeshBasicMaterial({ color: 0xff7020 }));
   mesh.position.copy(from);
   const light = new THREE.PointLight(0xff6020, 0.9, 5);
   mesh.add(light);
   scene.add(mesh);
-  projectiles.push({ mesh, vel: dir.multiplyScalar(11), kind: 'fireball', life: 5, dmg: e.def.dmg });
+  projectiles.push({ mesh, vel, kind: 'fireball', life: 5, dmg, visualOnly });
   SFX.fireball();
 }
 function updateProjectiles(dt) {
@@ -1044,16 +1190,16 @@ function updateProjectiles(dt) {
         if (e.dead) continue;
         if (pos.distanceTo(new THREE.Vector3(e.pos.x, 1, e.pos.z)) < 0.85) { boom = true; break; }
       }
-      if (boom) explode(pos.clone());
+      if (boom) p.visualOnly ? explodeVisual(pos.clone()) : explode(pos.clone());
     } else { // enemy fireball
       const pp = new THREE.Vector3(player.pos.x, EYE_H - 0.3, player.pos.z);
-      if (pos.distanceTo(pp) < 0.65) { damagePlayer(p.dmg); boom = true; }
+      if (pos.distanceTo(pp) < 0.65) { if (!player.dead) damagePlayer(p.dmg); boom = true; }
       if (boom) spawnParticles(pos, 0xff7020, 8, 3, 0.35, 0.06);
     }
     if (boom) { scene.remove(p.mesh); projectiles.splice(i, 1); }
   }
 }
-function explode(pos) {
+function explodeVisual(pos) { // sight & sound only — no damage
   SFX.explosion();
   spawnParticles(pos, 0xff8830, 26, 6.5, 0.6, 0.11);
   spawnParticles(pos, 0x552200, 14, 4, 0.8, 0.09);
@@ -1066,16 +1212,20 @@ function explode(pos) {
   const light = new THREE.PointLight(0xff9944, 3, 14);
   light.position.copy(pos); scene.add(light);
   setTimeout(() => scene.remove(light), 180);
-  // splash damage
+}
+function explode(pos) {
+  explodeVisual(pos);
+  // splash damage (own hp handled per machine; enemy hp via hurtEnemy routing)
   const R = 4.2;
   for (const e of enemies) {
     if (e.dead) continue;
     const d = Math.hypot(e.pos.x - pos.x, e.pos.z - pos.z);
-    if (d < R) damageEnemy(e, 95 * (1 - d / R), new THREE.Vector3(e.pos.x, 1, e.pos.z));
+    if (d < R) hurtEnemy(e, 95 * (1 - d / R), new THREE.Vector3(e.pos.x, 1, e.pos.z));
   }
   const pd = Math.hypot(player.pos.x - pos.x, player.pos.z - pos.z);
-  if (pd < R) { damagePlayer(38 * (1 - pd / R)); }
+  if (pd < R && !player.dead) { damagePlayer(38 * (1 - pd / R)); }
   G.shake = Math.min(1.6, G.shake + Math.max(0, 1 - pd / 12));
+  if (NET.active) netSend({ t: 'boom', p: [pos.x, pos.y, pos.z] });
 }
 const particleGeo = new THREE.BoxGeometry(1, 1, 1);
 const particleMats = {};
@@ -1170,6 +1320,7 @@ function spawnEnemy(x, z, type) {
     attackTimer: Math.random(), losTimer: Math.random() * 0.3,
     painTimer: 0, walkPhase: Math.random() * 6,
     stuckTimer: 0, avoidDir: 0, windup: 0,
+    netX: x, netZ: z, netYaw: 0, // client-side interpolation targets
   };
   hitbox.userData.enemy = e;
   enemies.push(e);
@@ -1188,7 +1339,72 @@ function damageEnemy(e, dmg, atPoint) {
     updateHUD();
   } else SFX.enemyPain();
 }
+/* --------- squad AI: flow-field pathfinding, hearing, wandering -------- */
+// Alive attack targets: the local player, plus the co-op partner if connected.
+function getTargets() {
+  const t = [];
+  if (!player.dead) t.push({ x: player.pos.x, z: player.pos.z, remote: false });
+  if (NET.active && NET.other.joined && !NET.other.dead)
+    t.push({ x: NET.other.x, z: NET.other.z, remote: true });
+  return t;
+}
+function pathWalkable(cx, cz) {
+  const ch = mapAt(cx, cz);
+  if (ch === '#') return false;
+  if (ch === 'R' || ch === 'B' || ch === 'S') { // can't open locked/secret doors
+    const d = doors.find(d => d.cx === cx && d.cz === cz);
+    return d ? doorPassable(d) : false;
+  }
+  return true; // floor, items, plain doors (enemies push those open)
+}
+// BFS distance-to-nearest-player over the grid; all chasers share it.
+let flowDist = null, flowTimer = 0;
+function computeFlowField() {
+  flowDist = new Int16Array(MAP_W * MAP_H).fill(-1);
+  const q = [];
+  for (const t of getTargets()) {
+    const [cx, cz] = cellOf(t.x, t.z);
+    const i = cz * MAP_W + cx;
+    if (i >= 0 && i < flowDist.length && flowDist[i] === -1) { flowDist[i] = 0; q.push(cx, cz); }
+  }
+  for (let h = 0; h < q.length; h += 2) {
+    const cx = q[h], cz = q[h + 1], d = flowDist[cz * MAP_W + cx];
+    for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const nx = cx + dx, nz = cz + dz;
+      if (nx < 0 || nz < 0 || nx >= MAP_W || nz >= MAP_H) continue;
+      const ni = nz * MAP_W + nx;
+      if (flowDist[ni] !== -1 || !pathWalkable(nx, nz)) continue;
+      flowDist[ni] = d + 1;
+      q.push(nx, nz);
+    }
+  }
+}
+function flowStep(cx, cz) { // next cell downhill toward nearest player, or null
+  if (!flowDist) return null;
+  let best = flowDist[cz * MAP_W + cx];
+  if (best < 0) return null;
+  let out = null;
+  for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+    const nx = cx + dx, nz = cz + dz;
+    if (nx < 0 || nz < 0 || nx >= MAP_W || nz >= MAP_H) continue;
+    const d = flowDist[nz * MAP_W + nx];
+    if (d >= 0 && d < best) { best = d; out = [nx, nz]; }
+  }
+  return out;
+}
+// Gunfire wakes idle monsters within earshot; alerted ones rouse their pack.
+function alertEnemies(x, z, radius) {
+  for (const e of enemies) {
+    if (e.dead || e.state !== 'idle') continue;
+    if (Math.hypot(e.pos.x - x, e.pos.z - z) < radius) e.state = 'chase';
+  }
+}
+
 function updateEnemies(dt) {
+  const clientView = NET.active && !NET.isHost; // client renders host's simulation
+  flowTimer -= dt;
+  if (!clientView && flowTimer <= 0) { computeFlowField(); flowTimer = 0.35; }
+
   for (const e of enemies) {
     if (e.dead) { // fall-over death animation, corpse remains
       if (e.deathT < 0.6) {
@@ -1199,19 +1415,69 @@ function updateEnemies(dt) {
       }
       continue;
     }
-    const dx = player.pos.x - e.pos.x, dz = player.pos.z - e.pos.z;
-    const dist = Math.hypot(dx, dz);
+    if (clientView) { // interpolate toward last snapshot; animate walk locally
+      const lx = e.pos.x, lz = e.pos.z;
+      e.pos.x += (e.netX - e.pos.x) * Math.min(1, dt * 12);
+      e.pos.z += (e.netZ - e.pos.z) * Math.min(1, dt * 12);
+      e.mesh.rotation.y += (e.netYaw - e.mesh.rotation.y) * Math.min(1, dt * 12);
+      const spd = Math.hypot(e.pos.x - lx, e.pos.z - lz) / Math.max(dt, 0.001);
+      if (spd > 0.3) {
+        e.walkPhase += dt * e.def.speed * 3.2;
+        const sw = Math.sin(e.walkPhase) * 0.5;
+        if (e.la) { e.la.rotation.x = sw; e.ra.rotation.x = -sw; }
+        e.mesh.position.y = Math.abs(Math.sin(e.walkPhase)) * 0.05;
+      }
+      e.mesh.position.x = e.pos.x; e.mesh.position.z = e.pos.z;
+      continue;
+    }
+
     e.attackTimer -= dt; e.painTimer -= dt; e.losTimer -= dt;
 
+    // pick nearest living target (co-op: either player)
+    const targets = getTargets();
+    let tgt = null, dist = Infinity;
+    for (const t of targets) {
+      const d = Math.hypot(t.x - e.pos.x, t.z - e.pos.z);
+      if (d < dist) { dist = d; tgt = t; }
+    }
+
     if (e.state === 'idle') {
-      if (e.losTimer <= 0) {
+      if (tgt && e.losTimer <= 0) {
         e.losTimer = 0.25;
-        if (dist < e.def.sight && !player.dead && hasLOS(e.pos.x, e.pos.z, player.pos.x, player.pos.z))
+        if (dist < e.def.sight && hasLOS(e.pos.x, e.pos.z, tgt.x, tgt.z)) {
           e.state = 'chase';
+          alertEnemies(e.pos.x, e.pos.z, 7); // rouse the pack
+        }
+      }
+      // lazy wander: shamble to a random neighbouring cell now and then
+      e.wanderT = (e.wanderT || Math.random() * 4) - dt;
+      if (e.wanderT <= 0) {
+        e.wanderT = 3 + Math.random() * 5;
+        const [cx, cz] = cellOf(e.pos.x, e.pos.z);
+        const opts = [[1,0],[-1,0],[0,1],[0,-1]].filter(([dx,dz]) => pathWalkable(cx+dx, cz+dz));
+        if (opts.length) {
+          const [dx, dz] = opts[Math.random() * opts.length | 0];
+          e.wanderGoal = worldOf(cx + dx, cz + dz);
+        }
+      }
+      if (e.wanderGoal) {
+        const wx = e.wanderGoal[0] - e.pos.x, wz = e.wanderGoal[1] - e.pos.z;
+        const wd = Math.hypot(wx, wz);
+        if (wd < 0.3) e.wanderGoal = null;
+        else {
+          const step = e.def.speed * 0.35 * dt;
+          moveWithCollision(e.pos, wx / wd * step, wz / wd * step, e.def.radius);
+          e.mesh.rotation.y = Math.atan2(wx, wz);
+          e.walkPhase += dt * e.def.speed * 1.2;
+          const sw = Math.sin(e.walkPhase) * 0.3;
+          if (e.la) { e.la.rotation.x = sw; e.ra.rotation.x = -sw; }
+          e.mesh.position.x = e.pos.x; e.mesh.position.z = e.pos.z;
+        }
       }
       continue;
     }
-    if (player.dead) continue;
+    if (!tgt) continue; // everyone is dead; stand down
+    const dx = tgt.x - e.pos.x, dz = tgt.z - e.pos.z;
     e.mesh.rotation.y = Math.atan2(dx, dz);
     if (e.painTimer > 0) continue; // staggered
 
@@ -1220,27 +1486,50 @@ function updateEnemies(dt) {
       e.windup -= dt;
       if (e.windup <= 0) {
         const from = new THREE.Vector3(e.pos.x, 1.35, e.pos.z);
-        if (hasLOS(e.pos.x, e.pos.z, player.pos.x, player.pos.z)) fireEnemyBall(from, e);
+        if (hasLOS(e.pos.x, e.pos.z, tgt.x, tgt.z)) fireEnemyBall(from, e, tgt);
       }
       continue;
     }
 
     const inRange = dist <= e.def.attackRange;
     const canSee = e.losTimer <= 0
-      ? (e.losTimer = 0.2, e.lastLOS = hasLOS(e.pos.x, e.pos.z, player.pos.x, player.pos.z), e.lastLOS)
+      ? (e.losTimer = 0.2, e.lastLOS = hasLOS(e.pos.x, e.pos.z, tgt.x, tgt.z), e.lastLOS)
       : e.lastLOS;
 
     if (inRange && canSee && e.attackTimer <= 0) {
       e.attackTimer = e.def.attackRate;
       if (e.def.shoots) e.windup = 0.35;          // imp: brief windup, then projectile
       else if (dist < e.def.attackRange + 0.4) {  // melee hit
-        damagePlayer(e.def.dmg + Math.random() * 4);
+        const dmg = e.def.dmg + Math.random() * 4;
+        if (tgt.remote) netSend({ t: 'hurt', d: dmg });
+        else damagePlayer(dmg);
       }
       continue;
     }
-    // move toward player (imps also close in if too far / no LOS)
-    if (!inRange || !canSee || (e.def.shoots && dist > e.def.attackRange)) {
-      let mx = dx / dist, mz = dz / dist;
+    // movement: shooters strafe while waiting on cooldown, everyone else closes in
+    let wantMove = !inRange || !canSee || (e.def.shoots && dist > e.def.attackRange);
+    let mx, mz;
+    if (e.def.shoots && canSee && inRange && dist > 3.5 && e.attackTimer > 0.3) {
+      // imp sidestep: circle the target between fireballs
+      if (!e.strafeDir || (e.strafeT = (e.strafeT || 0) - dt) <= 0) {
+        e.strafeDir = Math.random() < 0.5 ? 1 : -1;
+        e.strafeT = 0.8 + Math.random() * 1.2;
+      }
+      mx = -dz / dist * e.strafeDir; mz = dx / dist * e.strafeDir;
+      wantMove = true;
+    } else if (canSee) {
+      mx = dx / dist; mz = dz / dist;   // straight pursuit when visible
+    } else {
+      // no line of sight: follow the flow field around walls and through doors
+      const [cx, cz] = cellOf(e.pos.x, e.pos.z);
+      const next = flowStep(cx, cz);
+      if (next) {
+        const [wx, wz] = worldOf(next[0], next[1]);
+        const nd = Math.hypot(wx - e.pos.x, wz - e.pos.z) || 1;
+        mx = (wx - e.pos.x) / nd; mz = (wz - e.pos.z) / nd;
+      } else { mx = dx / dist; mz = dz / dist; }
+    }
+    if (wantMove) {
       if (e.stuckTimer > 0) { // detour when bumping walls
         e.stuckTimer -= dt;
         const px = -mz * e.avoidDir, pz = mx * e.avoidDir;
@@ -1340,7 +1629,215 @@ function collectPickup(p) {
   if (!p.kind.startsWith('key')) SFX.pickup();
   flash('pickupFlash', 0.25);
   if (msg) showMessage(msg, p.kind === 'keyRed' ? '#ff5050' : p.kind === 'keyBlue' ? '#5080ff' : '#ffd24a');
+  if (NET.active) netSend({ t: 'pickup', i: pickups.indexOf(p) });
   updateHUD();
+}
+// partner grabbed a pickup: remove it here; keys are shared between players
+function remotePickup(i) {
+  const p = pickups[i];
+  if (!p || p.taken) return;
+  p.taken = true;
+  scene.remove(p.mesh);
+  if (p.kind === 'keyRed')  { player.keys.red = true;  showMessage('Partner got the RED key!', '#ff5050'); SFX.key(); }
+  if (p.kind === 'keyBlue') { player.keys.blue = true; showMessage('Partner got the BLUE key!', '#5080ff'); SFX.key(); }
+  updateHUD();
+}
+
+/* ============================ MULTIPLAYER ============================= */
+/* 2-player co-op over WebRTC (PeerJS). The host runs the world simulation
+   (enemies, doors, kills); the client simulates its own player, renders
+   enemy snapshots, and reports the damage it deals. Each machine owns its
+   own player's health. Keys are shared. */
+const NET = {
+  active: false, isHost: false, peer: null, conn: null,
+  code: '', sendT: 0, snapT: 0, exitSent: false, lastRecv: 0,
+  other: { joined: false, dead: false, mesh: null,
+           x: 0, z: 0, yaw: 0, tx: 0, tz: 0, tyaw: 0 },
+};
+const SNAP_HZ = 12, POS_HZ = 20;
+function peerOpts() { // ?peerhost=…&peerport=… lets tests run a local PeerServer
+  const q = new URLSearchParams(location.search);
+  if (!q.get('peerhost')) return {};
+  return { host: q.get('peerhost'), port: +(q.get('peerport') || 9000),
+           path: q.get('peerpath') || '/', secure: q.get('peersecure') === '1' };
+}
+const coopStatus = html => { document.getElementById('coopStatus').innerHTML = html; };
+function makeRoomCode() {
+  const A = 'ABCDEFGHJKMNPQRSTVWXYZ23456789';
+  return Array.from({ length: 4 }, () => A[Math.random() * A.length | 0]).join('');
+}
+function hostGame() {
+  if (typeof Peer === 'undefined') { coopStatus('Multiplayer unavailable — PeerJS failed to load'); return; }
+  netReset();
+  NET.isHost = true;
+  NET.code = makeRoomCode();
+  NET.peer = new Peer('doomed-io-room-' + NET.code, peerOpts());
+  coopStatus('Creating room&hellip;');
+  NET.peer.on('open', () =>
+    coopStatus(`Room code: <b>${NET.code}</b><br>waiting for player 2&hellip;`));
+  NET.peer.on('connection', c => { if (NET.conn) { c.close(); return; } setupConn(c); });
+  NET.peer.on('error', err => { coopStatus('Network error: ' + err.type); });
+}
+function joinGame(code) {
+  if (typeof Peer === 'undefined') { coopStatus('Multiplayer unavailable — PeerJS failed to load'); return; }
+  netReset();
+  NET.isHost = false;
+  NET.code = code;
+  NET.peer = new Peer(peerOpts());
+  coopStatus('Connecting&hellip;');
+  NET.peer.on('open', () =>
+    setupConn(NET.peer.connect('doomed-io-room-' + code, { reliable: true })));
+  NET.peer.on('error', err => {
+    coopStatus(err.type === 'peer-unavailable' ? 'Room not found — check the code' : 'Network error: ' + err.type);
+  });
+}
+function setupConn(c) {
+  NET.conn = c;
+  c.on('open', () => {
+    NET.active = true;
+    NET.other.joined = true;
+    if (NET.isHost) coopStatus('Player 2 connected! Press START GAME.');
+    else {
+      coopStatus('Connected! Waiting for the host to start&hellip;');
+      document.getElementById('startBtn').classList.add('hidden');
+    }
+  });
+  c.on('data', netHandleRaw);
+  c.on('close', netDrop);
+  c.on('error', netDrop);
+  NET.lastRecv = performance.now();
+}
+function netSend(m) {
+  if (NET.active && NET.conn && NET.conn.open) NET.conn.send(m);
+}
+function netHandleRaw(m) { NET.lastRecv = performance.now(); netHandle(m); }
+function netDrop() {
+  if (!NET.peer && !NET.conn) return;
+  const wasPlaying = NET.active && G.state === 'playing';
+  netReset();
+  coopStatus('Disconnected.');
+  document.getElementById('startBtn').classList.remove('hidden');
+  if (wasPlaying) showMessage('Partner disconnected — continuing solo', '#ff5050');
+}
+function netReset() {
+  if (NET.conn) try { NET.conn.close(); } catch (e) {}
+  if (NET.peer) try { NET.peer.destroy(); } catch (e) {}
+  NET.peer = NET.conn = null;
+  NET.active = NET.isHost = false;
+  NET.other.joined = NET.other.dead = false;
+  if (NET.other.mesh && scene) scene.remove(NET.other.mesh);
+  NET.other.mesh = null;
+}
+function netHandle(m) {
+  switch (m.t) {
+    case 'start':      // host launched a level
+      diffIndex = m.diff; loopScale = m.loop;
+      startLevel(m.level, m.keep);
+      break;
+    case 'snap': applySnapshot(m); break;
+    case 'cpos':       // client position report
+      NET.other.tx = m.x; NET.other.tz = m.z; NET.other.tyaw = m.yaw;
+      NET.other.dead = !!m.dead;
+      break;
+    case 'dmg': {      // client dealt damage to an enemy
+      const e = enemies[m.i];
+      if (e) damageEnemy(e, m.d, new THREE.Vector3(m.p[0], m.p[1], m.p[2]));
+      break;
+    }
+    case 'hurt': if (!player.dead) damagePlayer(m.d); break;
+    case 'boom': {     // partner's rocket exploded: apply splash to self only
+      const pos = new THREE.Vector3(m.p[0], m.p[1], m.p[2]);
+      const pd = Math.hypot(player.pos.x - pos.x, player.pos.z - pos.z);
+      if (pd < 4.2 && !player.dead) damagePlayer(38 * (1 - pd / 4.2));
+      G.shake = Math.min(1.6, G.shake + Math.max(0, 1 - pd / 12));
+      break;
+    }
+    case 'rocket': spawnRocket(new THREE.Vector3(m.f[0], m.f[1], m.f[2]),
+                               new THREE.Vector3(m.v[0], m.v[1], m.v[2]), true); break;
+    case 'eball':  spawnFireball(new THREE.Vector3(m.f[0], m.f[1], m.f[2]),
+                                 new THREE.Vector3(m.v[0], m.v[1], m.v[2]), m.d, false); break;
+    case 'pickup': remotePickup(m.i); break;
+    case 'door':   { const d = doors[m.i]; if (d) openDoor(d, true); break; }
+    case 'secret': { const d = doors[m.i]; if (d) openSecret(d, true); break; }
+    case 'fx':     // partner gunshot: play it and let the monsters hear it
+      if (WEAPONS[m.w]) SFX[WEAPONS[m.w].sfx]();
+      if (NET.isHost) alertEnemies(NET.other.x, NET.other.z, 16);
+      break;
+    case 'exit': if (NET.isHost) levelComplete(); break;
+    case 'inter': showIntermission(m.s); break;
+    case 'died': showMessage('Your partner died!', '#ff5050'); break;
+    case 'respawn': showMessage('Your partner respawned', '#80ffc0'); break;
+  }
+}
+function applySnapshot(m) {
+  if (G.state !== 'playing') return;
+  for (let i = 0; i < m.e.length; i++) {
+    const e = enemies[i];
+    if (!e) continue;
+    e.netX = m.e[i][0]; e.netZ = m.e[i][1]; e.netYaw = m.e[i][2];
+    if (m.e[i][3] && !e.dead) {
+      e.dead = true; e.deathT = 0;
+      SFX.enemyDie();
+      spawnParticles(new THREE.Vector3(e.pos.x, 1, e.pos.z), 0xaa1111, 12, 3.5, 0.6, 0.08);
+    }
+  }
+  if (m.k !== G.kills) { G.kills = m.k; updateHUD(); }
+  NET.other.tx = m.p[0]; NET.other.tz = m.p[1]; NET.other.tyaw = m.p[2];
+  NET.other.dead = !!m.p[3];
+}
+function updateNet(dt) {
+  if (!NET.active) return;
+  // liveness: snapshots/positions flow constantly in-game, so a long silence
+  // means the peer is gone even if the WebRTC close event never fired
+  if (performance.now() - NET.lastRecv > 6000) { netDrop(); return; }
+  const o = NET.other;
+  if (o.mesh) { // smooth the partner avatar toward its last reported position
+    o.x += (o.tx - o.x) * Math.min(1, dt * 12);
+    o.z += (o.tz - o.z) * Math.min(1, dt * 12);
+    let dy = o.tyaw - o.yaw;
+    dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+    o.yaw += dy * Math.min(1, dt * 12);
+    o.mesh.position.set(o.x, 0, o.z);
+    o.mesh.rotation.y = o.yaw;
+    o.mesh.visible = o.joined && !o.dead;
+  }
+  if (NET.isHost) {
+    NET.snapT -= dt;
+    if (NET.snapT <= 0) {
+      NET.snapT = 1 / SNAP_HZ;
+      netSend({ t: 'snap',
+        e: enemies.map(e => [+e.pos.x.toFixed(2), +e.pos.z.toFixed(2),
+                             +e.mesh.rotation.y.toFixed(2), e.dead ? 1 : 0]),
+        k: G.kills,
+        p: [+player.pos.x.toFixed(2), +player.pos.z.toFixed(2),
+            +player.yaw.toFixed(2), player.dead ? 1 : 0] });
+    }
+  } else {
+    NET.sendT -= dt;
+    if (NET.sendT <= 0) {
+      NET.sendT = 1 / POS_HZ;
+      netSend({ t: 'cpos', x: +player.pos.x.toFixed(2), z: +player.pos.z.toFixed(2),
+                yaw: +player.yaw.toFixed(2), dead: player.dead ? 1 : 0 });
+    }
+  }
+}
+function buildPartnerMesh() { // the other marine, in green armour
+  const grp = new THREE.Group();
+  const part = (w, h, d, color, x, y, z) => {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d),
+      new THREE.MeshLambertMaterial({ color }));
+    m.position.set(x, y, z); grp.add(m); return m;
+  };
+  part(0.5, 0.62, 0.3, 0x2c7a3a, 0, 1.05, 0);       // torso
+  part(0.3, 0.3, 0.3, 0xd9a066, 0, 1.55, 0);        // head
+  part(0.34, 0.12, 0.06, 0x203828, 0, 1.6, 0.15);   // visor
+  part(0.12, 0.5, 0.12, 0x2c7a3a, -0.31, 1.05, 0);  // arms
+  part(0.12, 0.5, 0.12, 0x2c7a3a, 0.31, 1.05, 0);
+  part(0.15, 0.75, 0.18, 0x1d5228, -0.13, 0.37, 0); // legs
+  part(0.15, 0.75, 0.18, 0x1d5228, 0.13, 0.37, 0);
+  part(0.09, 0.09, 0.5, 0x333338, 0.31, 1.15, 0.2); // gun
+  scene.add(grp);
+  return grp;
 }
 
 /* ============================ HUD & MINIMAP =========================== */
@@ -1428,8 +1925,9 @@ function drawFace() {
 /* --- minimap --- */
 const mmCanvas = $('minimap'), mmCtx = mmCanvas.getContext('2d');
 let mmStatic = null;
-const MM_S = Math.floor(Math.min(160 / MAP_W, 115 / MAP_H)); // px per cell
+let MM_S = 5; // px per cell, computed per level
 function buildMinimapStatic() {
+  MM_S = Math.floor(Math.min(160 / MAP_W, 115 / MAP_H));
   mmStatic = document.createElement('canvas');
   mmStatic.width = mmCanvas.width; mmStatic.height = mmCanvas.height;
   const c = mmStatic.getContext('2d');
@@ -1463,6 +1961,15 @@ function drawMinimap() {
     if (e.dead) continue;
     c.fillRect(e.pos.x / CELL * MM_S - 1.5, e.pos.z / CELL * MM_S - 1.5, 3, 3);
   }
+  // co-op partner arrow (green)
+  if (NET.active && NET.other.joined && !NET.other.dead) {
+    c.save();
+    c.translate(NET.other.x / CELL * MM_S, NET.other.z / CELL * MM_S);
+    c.rotate(-NET.other.yaw);
+    c.fillStyle = '#4f8';
+    c.beginPath(); c.moveTo(0, -4); c.lineTo(3, 3); c.lineTo(-3, 3); c.closePath(); c.fill();
+    c.restore();
+  }
   // player arrow
   const px = player.pos.x / CELL * MM_S, pz = player.pos.z / CELL * MM_S;
   c.save();
@@ -1489,6 +1996,7 @@ function frame(now) {
   updateProjectiles(dt);
   updateParticles(dt);
   updateOverlays(dt);
+  updateNet(dt);
   playerLight.position.set(0, 0.3, 0);
   drawFace();
   drawMinimap();
@@ -1509,15 +2017,28 @@ function resetPlayer() {
   player.weapon = 0; player.pendingWeapon = -1; player.switching = 0;
   player.fireTimer = 0; player.vel.set(0, 0, 0); player.ouchTimer = 0;
 }
-function startGame() {
+function resetForLevel() { // between levels: keep health/armor/ammo/weapons
+  player.dead = false;
+  player.keys = { red: false, blue: false };
+  player.pendingWeapon = -1; player.switching = 0;
+  player.fireTimer = 0; player.vel.set(0, 0, 0); player.ouchTimer = 0;
+}
+let selectedLevel = 0;
+function startGame() { // fresh campaign from the menu
+  startLevel(selectedLevel, false);
+  if (NET.active && NET.isHost)
+    netSend({ t: 'start', level: selectedLevel, keep: false, diff: diffIndex, loop: loopScale });
+}
+function startLevel(n, keepStats) {
   initAudio();
-  resetPlayer();
+  if (keepStats) resetForLevel(); else resetPlayer();
+  setLevel(n);
+  NET.exitSent = false;
   buildLevel();
   G.state = 'playing'; G.paused = false;
   G.time = 0; G.startTime = 0;
   hideAllScreens();
   show('hud'); show('crosshair'); show('minimap');
-  $('hud').classList.remove('hidden');
   if (IS_TOUCH) {
     show('touchControls');
     if (document.documentElement.requestFullscreen)
@@ -1525,13 +2046,26 @@ function startGame() {
   }
   updateHUD();
   lockPointer();
-  showMessage('Find the exit. Rip and tear!', '#ffd24a');
+  showMessage(LEVELS[n].name + ' — Rip and tear!', '#ffd24a');
 }
 function playerDied() {
   player.dead = true;
   SFX.playerDie();
-  G.state = 'dead';
   drawFace();
+  if (NET.active) { // co-op: no game over — respawn at the level start
+    netSend({ t: 'died' });
+    showMessage('You died! Respawning…', '#ff5050');
+    setTimeout(() => {
+      if (!NET.active || G.state !== 'playing') return;
+      player.hp = 100; player.dead = false; player.ouchTimer = 0; player.vel.set(0, 0, 0);
+      player.pos.set(G.spawn[0], EYE_H, G.spawn[1]);
+      player.yaw = G.spawn[2]; player.pitch = 0;
+      netSend({ t: 'respawn' });
+      updateHUD(); drawFace();
+    }, 2500);
+    return;
+  }
+  G.state = 'dead';
   if (document.exitPointerLock) document.exitPointerLock();
   $('deathStats').innerHTML =
     `Kills: <span>${G.kills} / ${G.totalEnemies}</span><br>` +
@@ -1540,33 +2074,70 @@ function playerDied() {
 }
 function levelComplete() {
   if (G.state !== 'playing') return;
+  if (NET.active && !NET.isHost) { // host decides level transitions
+    if (!NET.exitSent) { NET.exitSent = true; netSend({ t: 'exit' }); }
+    return;
+  }
+  const stats = {
+    kills: G.kills, total: G.totalEnemies,
+    secrets: G.secretsFound, totalSecrets: G.totalSecrets,
+    time: G.time, level: G.level,
+  };
+  if (NET.active) netSend({ t: 'inter', s: stats });
+  showIntermission(stats);
+}
+function showIntermission(s) {
   G.state = 'won';
   SFX.win();
   if (document.exitPointerLock) document.exitPointerLock();
+  const last = s.level >= LEVELS.length - 1;
+  $('winTitle').textContent = last ? 'EPISODE COMPLETE' : LEVELS[s.level].name.split(':')[0] + ' CLEAR';
   $('winStats').innerHTML =
-    `Kills: <span>${G.kills} / ${G.totalEnemies}</span><br>` +
-    `Secrets: <span>${G.secretsFound} / ${G.totalSecrets}</span><br>` +
-    `Time: <span>${fmtTime(G.time)}</span><br>` +
+    `Kills: <span>${s.kills} / ${s.total}</span><br>` +
+    `Secrets: <span>${s.secrets} / ${s.totalSecrets}</span><br>` +
+    `Time: <span>${fmtTime(s.time)}</span><br>` +
     `Difficulty: <span>${DIFFS[diffIndex].name}${loopScale > 1 ? ' (loop x' + loopScale.toFixed(1) + ')' : ''}</span>`;
   hideAllScreens(); show('winScreen');
+  const clientMP = NET.active && !NET.isHost;
+  $('nextBtn').classList.toggle('hidden', last || clientMP);
+  $('againBtn').classList.toggle('hidden', !last || clientMP);
+  $('harderBtn').classList.toggle('hidden', !last || clientMP);
+  $('winWait').textContent = clientMP ? 'Waiting for the host to continue…' : '';
+}
+function hostAdvance(level, keepStats) {
+  startLevel(level, keepStats);
+  if (NET.active && NET.isHost)
+    netSend({ t: 'start', level, keep: keepStats, diff: diffIndex, loop: loopScale });
 }
 function fmtTime(s) {
   const m = Math.floor(s / 60), sec = Math.floor(s % 60);
   return `${m}:${sec.toString().padStart(2, '0')}`;
 }
 $('startBtn').addEventListener('click', startGame);
-$('respawnBtn').addEventListener('click', startGame);
-$('againBtn').addEventListener('click', () => { loopScale = 1; startGame(); });
-$('harderBtn').addEventListener('click', () => { loopScale *= 1.3; startGame(); });
+$('respawnBtn').addEventListener('click', () => hostAdvance(G.level, false));
+$('nextBtn').addEventListener('click', () => hostAdvance(G.level + 1, true));
+$('againBtn').addEventListener('click', () => { loopScale = 1; hostAdvance(0, false); });
+$('harderBtn').addEventListener('click', () => { loopScale *= 1.3; hostAdvance(0, false); });
 $('resumeBtn').addEventListener('click', () => {
   hide('pauseScreen'); G.paused = false;
   lockPointer();
 });
-document.querySelectorAll('.diffbtn').forEach(b => b.addEventListener('click', () => {
-  document.querySelectorAll('.diffbtn').forEach(x => x.classList.remove('sel'));
+document.querySelectorAll('.diffbtn:not(.lvlbtn)').forEach(b => b.addEventListener('click', () => {
+  document.querySelectorAll('.diffbtn:not(.lvlbtn)').forEach(x => x.classList.remove('sel'));
   b.classList.add('sel');
   diffIndex = +b.dataset.diff;
 }));
+document.querySelectorAll('.lvlbtn').forEach(b => b.addEventListener('click', () => {
+  document.querySelectorAll('.lvlbtn').forEach(x => x.classList.remove('sel'));
+  b.classList.add('sel');
+  selectedLevel = +b.dataset.level;
+}));
+$('hostBtn').addEventListener('click', hostGame);
+$('joinBtn').addEventListener('click', () => {
+  const code = $('joinCode').value.trim().toUpperCase();
+  if (code.length === 4) joinGame(code);
+  else coopStatus('Enter the 4-letter room code');
+});
 
 /* boot: textures + idle face on menu */
 if (IS_TOUCH) {
